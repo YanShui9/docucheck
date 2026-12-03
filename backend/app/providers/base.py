@@ -13,6 +13,7 @@ class ProviderError(Exception):
             "configuration_error",
             "provider_unavailable",
             "authentication_error",
+            "insufficient_balance",
             "rate_limit",
             "timeout",
             "invalid_request",
@@ -26,13 +27,18 @@ class ProviderError(Exception):
         "output_limit", "malformed_tool_args", "missing_tool_call",
         "multiple_tool_calls", "tool_schema", "message_type",
         "tls_certificate_verification",
-    })
+        "tool_call_id", "tool_name",
+    }) | frozenset("tool_schema_" + rule for rule in (
+        "type", "required", "additionalProperties", "enum", "const", "pattern",
+        "minLength", "maxLength", "minItems", "maxItems", "minimum", "maximum", "anyOf", "oneOf",
+    ))
 
     def __init__(self, code: str, outcome_unknown: bool = False,
                  detail: str | None = None) -> None:
         self.code = code if code in self._CODES else "provider_error"
         self.outcome_unknown = outcome_unknown
         self.detail = detail if isinstance(detail, str) and detail in self._DETAILS else None
+        self.usage_metadata = None
         super().__init__(self.code)
 
 
@@ -45,6 +51,7 @@ class Provider(Protocol):
         *,
         timeout: float,
         max_output_tokens: int,
+        allow_text: bool = False,
     ) -> AIMessage: ...
 
     def extract(

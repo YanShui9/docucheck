@@ -28,11 +28,25 @@ from .models import (
     ProcurementItem,
 )
 from .money_sources import money_tax_sources
+from .source_context import (
+    column_value_source,
+    comparison_source,
+    confirmed_name_count_source,
+    confirmed_source_name,
+    corroborated_count_source,
+    inline_tax_conflict,
+    labelled_value_source,
+    metric_alias_clause,
+    metric_labels,
+    projected_source,
+    table_price_source,
+)
 from .validation import (
     COMPLEX,
     NUMBER_PATTERN,
     canonical_start_event,
     compact,
+    count_metric_labels,
     duration_calendar,
     duration_measurements,
     duration_start_events,
@@ -51,13 +65,13 @@ from .validation import (
 )
 
 RULE_VERSION = "dynamic-rules-v7"
-BINDING_RULE_VERSION = "dynamic-rules-v16"
+BINDING_RULE_VERSION = "dynamic-rules-v32"
 BINDING_RULE_VERSIONS = {"dynamic-rules-v4", "dynamic-rules-v5", "dynamic-rules-v6", "dynamic-rules-v8",
-                         "dynamic-rules-v9", "dynamic-rules-v10", "dynamic-rules-v11", "dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15",
-                         BINDING_RULE_VERSION}
+                         "dynamic-rules-v9", "dynamic-rules-v10", "dynamic-rules-v11", "dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25",
+                         "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", BINDING_RULE_VERSION}
 SUPPORTED_RULE_VERSIONS = {"dynamic-rules-v1", "dynamic-rules-v2", "dynamic-rules-v3", RULE_VERSION, *BINDING_RULE_VERSIONS}
 STRICT_NUMERIC_VERSIONS = {RULE_VERSION, "dynamic-rules-v8", "dynamic-rules-v9", "dynamic-rules-v10",
-                           "dynamic-rules-v11", "dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", BINDING_RULE_VERSION}
+                           "dynamic-rules-v11", "dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", BINDING_RULE_VERSION}
 NORMALIZED_START_VERSIONS = {"dynamic-rules-v5", "dynamic-rules-v6", *STRICT_NUMERIC_VERSIONS}
 _VALUE_NUMBER = re.compile(r"^-?\d{1,12}(?:\.\d{1,6})?$")
 _UNCERTAIN = re.compile(r"最大|最高|最多支持|支持扩展|参考|宣传|另一型号|其他型号|"
@@ -113,14 +127,14 @@ def fact_source_groups(value: dict | FactCandidate) -> list[tuple[str, ...]]:
     """Return each source group's identity, without turning groups into a quote."""
     data = value.model_dump(mode="json") if isinstance(value, FactCandidate) else value
     return [tuple(sorted(group["evidence_refs"]))
-            for group in [data, *data.get("material_sources", []), *data.get("tax_sources", []),
+            for group in [data, *data.get("material_sources", []), *data.get("context_sources", []), *data.get("tax_sources", []),
                           *data.get("price_sources", [])]]
 
 
 def fact_source_refs(value: dict | FactCandidate) -> list[str]:
     """All cited original blocks, in main/source-group order without duplicates."""
     data = value.model_dump(mode="json") if isinstance(value, FactCandidate) else value
-    return list(dict.fromkeys(ref for group in [data, *data.get("material_sources", []), *data.get("tax_sources", []),
+    return list(dict.fromkeys(ref for group in [data, *data.get("material_sources", []), *data.get("context_sources", []), *data.get("tax_sources", []),
                                                *data.get("price_sources", [])]
                               for ref in group["evidence_refs"]))
 
@@ -141,7 +155,8 @@ def _criterion(definition, criterion_id, item_id):
 
 
 def _fact_clause(text: str, criterion: Criterion, item: ProcurementItem, *, model: str | None,
-                 multi_item: bool, bound_aliases=False, money_aliases_v13=False) -> str:
+                 multi_item: bool, bound_aliases=False, money_aliases_v13=False, count_aliases=False,
+                 source_context=False) -> str:
     # Current bound money facts must retain their full source basis even when
     # the display label matches literally. Older rule identities stay frozen.
     if (bound_aliases and criterion.rule.type == "money"
@@ -152,7 +167,7 @@ def _fact_clause(text: str, criterion: Criterion, item: ProcurementItem, *, mode
         # Finite display aliases only, after the server has validated this
         # item's source range. Never infer a metric from its type or value.
         label = criterion.name.removeprefix(item.name).strip()
-        aliases = (("采购数量", "数量") if label in {"数量", "采购数量"} and criterion.rule.type == "numeric" else
+        aliases = (("采购数量", "数量") if (label in {"数量", "采购数量"} or label == getattr(criterion.rule, "unit", "") + "数") and criterion.rule.type == "numeric" else
                    ("含税单价", "采购单价", "单价") if label in {
                        "含税单价", "采购单价", "单价", "含税单价上限", "采购单价上限", "单价上限"}
                    and criterion.rule.type == "money" else ())
@@ -160,15 +175,20 @@ def _fact_clause(text: str, criterion: Criterion, item: ProcurementItem, *, mode
                 "单价", "采购单价", "含税单价", "不含税单价", "未含税单价", "税前单价",
                 "单价上限", "采购单价上限", "含税单价上限", "不含税单价上限", "未含税单价上限", "税前单价上限"}):
             aliases = ("不含税单价", "未含税单价", "税前单价", "含税单价", "采购单价", "单价")
+        if count_aliases and criterion.rule.type == "numeric":
+            aliases = count_metric_labels(criterion, item)
         matches = {matched for name in aliases if (matched := metric_clause(text, name)) is not None
                    and re.match(rf"^\s*{re.escape(name)}\s*[:：=]?\s*"
                                 r"(?:(?:至少|至多|不超过|不低于|不少于|最多|最少)\s*)?"
-                                r"(?:(?:人民币|CNY|￥|¥)\s*)?-?\d", matched)
+                                 r"(?:(?:人民币|CNY|￥|¥)\s*)?-?\d",
+                                 matched.strip().removeprefix(item.name).lstrip(" :：,，;；"))
                    # Qualifiers may follow a comma/newline outside the metric
                    # fragment. Keep the complete verified source span in scope.
                    and not re.search(r"预算|平均|总价|总额|参考|指导|建议", text)}
         if len(matches) == 1:
             clause = matches.pop()
+    if clause is None and source_context:
+        clause = metric_alias_clause(text, criterion, item)
     if clause is None:
         raise ValueError("fact_criterion")
     if multi_item and not item_supported(clause, item, model=model):
@@ -214,34 +234,56 @@ def validate_fact(candidate: dict | FactCandidate, definition: ChecklistDefiniti
     definition = _definition(definition)
     criterion, item = _criterion(definition, candidate.criterion_id, candidate.item_id)
     material = isinstance(candidate, MaterialFactCandidate)
-    if material and (rule_version not in {"dynamic-rules-v11", "dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16"}
+    if material and (rule_version not in {"dynamic-rules-v11", "dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"}
                      or criterion.rule.type != "presence"
                      or candidate.value is not True):
         raise ValueError("material_sources_rule")
     repo.assert_supplier(supplier)
     if candidate.supplier != supplier:
         raise ValueError("supplier_scope")
-    blocks, text = source_span(repo, candidate.evidence_refs, candidate.quote)
-    if any(block.role not in {"quote", "spec"} or block.supplier != supplier for block in blocks):
-        raise ValueError("supplier_scope")
-    model = blocks[0].model
-    bound, entry = None, None
-    if rule_version in BINDING_RULE_VERSIONS:
+    bound, entry, projection = None, None, None
+    if rule_version in {"dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"}:
         if item_bindings is None:
             raise ValueError("item_binding_required")
         bound = review_bindings(item_bindings, definition, repo)
         entry = bound.bindings.assert_fact_scope(item.item_id, candidate.evidence_refs, supplier)
+        if rule_version in {"dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"}:
+            projection = column_value_source(repo, candidate, criterion, item, entry, definition)
+        if projection is None:
+            projection = projected_source(repo, candidate, criterion, item, entry, bound)
+        if projection is None and rule_version in {"dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"}:
+            projection = confirmed_name_count_source(repo, candidate, criterion, item, entry)
+        if projection is None and rule_version in {"dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"}:
+            projection = (table_price_source(repo, candidate, criterion, item, entry)
+                          or corroborated_count_source(repo, candidate, criterion, item, entry, bound))
+        if projection is None and rule_version in {"dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"}:
+            projection = labelled_value_source(repo, candidate, criterion, item, entry)
+    if projection is None:
+        blocks, text = source_span(repo, candidate.evidence_refs, candidate.quote)
+    else:
+        blocks, text = projection["blocks"], projection["text"]
+    if any(block.role not in {"quote", "spec"} or block.supplier != supplier for block in blocks):
+        raise ValueError("supplier_scope")
+    model = blocks[0].model
+    if rule_version in BINDING_RULE_VERSIONS:
+        if item_bindings is None:
+            raise ValueError("item_binding_required")
+        if bound is None:
+            bound = review_bindings(item_bindings, definition, repo)
+            entry = bound.bindings.assert_fact_scope(item.item_id, candidate.evidence_refs, supplier)
         if any(b.document_id != entry.document_id or b.source_hash != entry.source_sha256
                or b.parser_version != entry.parser_version for b in blocks):
             raise ValueError("item_binding_source_changed")
-    clause = _fact_clause(text, criterion, item, model=model,
+    clause = projection["clause"] if projection else _fact_clause(text, criterion, item, model=model,
                          multi_item=entry is None and len(definition.items) > 1,
                          bound_aliases=entry is not None and rule_version in {
                              "dynamic-rules-v6", "dynamic-rules-v8", "dynamic-rules-v9", "dynamic-rules-v10",
-                             "dynamic-rules-v11", "dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16"},
-                         money_aliases_v13=rule_version in {"dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16"})
+                             "dynamic-rules-v11", "dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                         money_aliases_v13=rule_version in {"dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                         count_aliases=rule_version in {"dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                         source_context=rule_version in {"dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"})
     rule = criterion.rule
-    ambiguous = bool(COMPLEX.search(text) or _UNCERTAIN.search(text))
+    ambiguous = bool(COMPLEX.search(text) or _UNCERTAIN.search(text) or projection and projection["uncertain"])
     comparator = source_comparator(clause)
     observed = {"calendar": None, "start_event": None, "currency": None,
                 "per_unit": None, "tax_basis": None}
@@ -252,7 +294,8 @@ def validate_fact(candidate: dict | FactCandidate, definition: ChecklistDefiniti
         if rule.type in {"money", "duration"} and Decimal(candidate.value) < 0:
             raise ValueError("fact_value")
         legacy_pairs = legacy_duration or rule.type != "duration"
-        values = number_pairs(clause, candidate.unit, legacy_duration=legacy_pairs)
+        values = ([Decimal(projection["bare_price_value"])] if projection and "bare_price_value" in projection
+                  else number_pairs(clause, candidate.unit, legacy_duration=legacy_pairs))
         if Decimal(candidate.value) not in values:
             raise ValueError("fact_value")
         ambiguous = ambiguous or len(values) != 1 or len(number_pairs(text, candidate.unit, legacy_duration=legacy_pairs)) != 1
@@ -260,6 +303,8 @@ def validate_fact(candidate: dict | FactCandidate, definition: ChecklistDefiniti
             basis_text, basis_unit = clause, candidate.unit
             if rule_version in STRICT_NUMERIC_VERSIONS:
                 basis_text, basis_unit = re.sub(r"\s+", "", text), re.sub(r"\s+", "", basis_unit)
+            if projection and "money_basis_text" in projection:
+                basis_text = projection["money_basis_text"]
             observed["currency"], observed["per_unit"], observed["tax_basis"] = money_basis(basis_text, basis_unit)
         if rule.type == "duration":
             observed["calendar"] = duration_calendar(clause, candidate.unit, legacy_duration=legacy_duration)
@@ -267,32 +312,68 @@ def validate_fact(candidate: dict | FactCandidate, definition: ChecklistDefiniti
                          or len(duration_measurements(text, legacy_duration=legacy_duration)) != 1
                          or len(re.findall(NUMBER_PATTERN, clause)) != 1)
             possible = duration_start_events(clause, hints=(candidate.start_event, rule.start_event),
-                                              legacy_duration=legacy_duration, normalize_start=normalize_start)
+                                              legacy_duration=legacy_duration, normalize_start=normalize_start,
+                                              terminal_delivery=rule_version in {"dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"})
             if len(possible) == 1:
                 observed["start_event"] = possible[0]
             elif possible:
                 ambiguous = True
         if rule_version in STRICT_NUMERIC_VERSIONS:
-            comparator = strict_source_comparator(text, criterion, item, candidate.unit, model=model,
+            comparison, source_labels = text, ()
+            if rule_version in {"dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"}:
+                comparison = projection["comparison"] if projection else comparison_source(text, criterion, item)
+                source_labels = metric_labels(criterion, item)
+                if rule_version in {"dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"} and confirmed_source_name(entry):
+                    source_labels = (*source_labels, confirmed_source_name(entry))
+            comparator = strict_source_comparator(comparison, criterion, item, candidate.unit, model=model,
                 start_event=observed["start_event"], bound_aliases=entry is not None,
-                money_aliases_v13=rule_version in {"dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16"})
+                money_aliases_v13=rule_version in {"dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                count_aliases=rule_version in {"dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                source_labels=source_labels)
             ambiguous = ambiguous or comparator == "unknown"
-        if rule.type == "money" and rule_version in {"dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16"}:
+        if rule.type == "money" and rule_version in {"dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"}:
             tax_metadata = money_tax_sources(
                 repo, bound, entry, blocks, definition, item, observed["tax_basis"],
-                quote_metadata=rule_version in {"dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16"},
-                consistent_prices=rule_version in {"dynamic-rules-v15", "dynamic-rules-v16"})
+                quote_metadata=rule_version in {"dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                consistent_prices=rule_version in {"dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                basic_attributes=rule_version in {"dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                check_price_context=rule_version in {"dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                count_aliases=rule_version in {"dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                source_fields=rule_version in {"dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                column_headers=rule_version in {"dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                price_conflicts=rule_version in {"dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                pdf_quote_fields=rule_version in {"dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"},
+                packaging_rows=rule_version in {"dynamic-rules-v31", "dynamic-rules-v32"},
+                labelled_packaging_price=rule_version == "dynamic-rules-v32")
             ambiguous = ambiguous or tax_metadata["tax_scope_state"] == "unclear"
+            if (rule_version in {"dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"}
+                    and not (projection and "bare_price_value" in projection)
+                    and inline_tax_conflict(projection["clause"] if rule_version in {"dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"} and projection else text, candidate.unit, item,
+                        source_name=confirmed_source_name(entry) if rule_version in {"dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"} else None)):
+                tax_metadata["tax_conflict"] = True
+            if rule_version in {"dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"} and not (projection and "bare_price_value" in projection):
+                for source in tax_metadata["tax_sources"]:
+                    if (source["item_binding_entry_digest"] != digest(entry.payload())
+                            or not set(candidate.evidence_refs) <= set(source["evidence_refs"])):
+                        continue
+                    _, source_text = source_span(repo, source["evidence_refs"], source["quote"])
+                    if inline_tax_conflict(source_text, candidate.unit, item, source_name=confirmed_source_name(entry)):
+                        tax_metadata["tax_conflict"] = True
     elif rule.type == "presence":
         if not isinstance(candidate.value, bool) or candidate.value != _presence_value(clause, rule.description):
             raise ValueError("fact_value")
         if candidate.unit:
             raise ValueError("fact_unit")
-        if rule_version in {"dynamic-rules-v10", "dynamic-rules-v11", "dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16"} and candidate.value is True:
+        if rule_version in {"dynamic-rules-v10", "dynamic-rules-v11", "dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"} and candidate.value is True:
             ambiguous = ambiguous or bool(_PRESENCE_PROSPECTIVE.search(text))
     else:
-        if (not isinstance(candidate.value, str) or not mentions(clause, candidate.value)
-                or (rule.type == "enum" and negated(clause, candidate.value))):
+        value = candidate.value
+        if (rule_version in {"dynamic-rules-v31", "dynamic-rules-v32"} and rule.type == "manual" and isinstance(value, str)
+                and value.endswith("。") and value in candidate.quote and clause.rstrip().endswith(value[:-1])):
+            # metric_clause excludes the terminator. The stored value and quote retain it.
+            value = value[:-1]
+        if (not isinstance(value, str) or not mentions(clause, value)
+                or (rule.type == "enum" and negated(clause, value))):
             raise ValueError("fact_value")
         if rule.type == "enum" and candidate.unit:
             raise ValueError("fact_unit")
@@ -301,8 +382,9 @@ def validate_fact(candidate: dict | FactCandidate, definition: ChecklistDefiniti
             enum_clause = (_bound_enum_clause(blocks, criterion, clause)
                            if entry is not None and rule_version in {
                                "dynamic-rules-v9", "dynamic-rules-v10", "dynamic-rules-v11",
-                               "dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16"} else clause)
-            ambiguous = ambiguous or enum_choices(enum_clause, criterion.name) != [candidate.value]
+                               "dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"} else clause)
+            choices = [candidate.value] if projection and projection["enum_sku"] else enum_choices(enum_clause, criterion.name)
+            ambiguous = ambiguous or choices != [candidate.value]
     for name, observed_value in observed.items():
         proposed = getattr(candidate, name)
         if normalize_start and name == "start_event":
@@ -329,11 +411,15 @@ def validate_fact(candidate: dict | FactCandidate, definition: ChecklistDefiniti
             applicable = False
         model = entry.supplier_sku
         # Unknown classification must retain the old raw model applicability.
+    if projection and projection.get("unresolved_identity"):
+        applicable = False
     ambiguous = ambiguous or not applicable
     canonical = candidate.model_dump(mode="json") | observed | tax_metadata
     canonical.update(evidence_refs=[block.evidence_id for block in blocks], quote=compact(candidate.quote),
                      case_id=repo.case_id, snapshot_id=repo.snapshot_id, model=model,
                      comparator=comparator, ambiguous=ambiguous, applicable=applicable)
+    if projection and projection["context_sources"]:
+        canonical["context_sources"] = projection["context_sources"]
     if bound is not None:
         canonical.update(bound.identity(), item_binding_entry_digest=digest(entry.payload()))
     if material:
@@ -445,7 +531,12 @@ def _evaluate(criterion, item, offered, *, rule_version):
             scale, _ = _numeric("1", rule.unit)
             actual = [value / scale for value, _ in normalized]
         elif rule.type == "money":
-            if rule_version in {"dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16"}:
+            if rule_version in {"dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"} and any(fact.get("tax_conflict") for fact in offered):
+                return "资料冲突", "money_tax_conflict"
+            if rule_version in {"dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"} and all(
+                    fact.get("price_scope_state") == "conflict" and not fact.get("ambiguous", True) for fact in offered):
+                return "资料冲突", "conflicting_supplier_values"
+            if rule_version in {"dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"}:
                 if any(fact.get("price_scope_state") != "resolved" for fact in offered):
                     return "待人工确认", "money_price_scope_unclear"
                 if any(fact.get("tax_scope_state") != "resolved" for fact in offered):
@@ -454,7 +545,7 @@ def _evaluate(criterion, item, offered, *, rule_version):
                     return "资料冲突", "money_tax_conflict"
             if (rule.tax_basis == "unspecified" or any(
                     (fact.get("currency"), fact.get("per_unit"),
-                     fact.get("effective_tax_basis") if rule_version in {"dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16"} else fact.get("tax_basis"))
+                     fact.get("effective_tax_basis") if rule_version in {"dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"} else fact.get("tax_basis"))
                     != (rule.currency, rule.per_unit, rule.tax_basis) for fact in offered)):
                 return "待人工确认", "money_basis_mismatch"
             actual = [Decimal(fact["value"]) for fact in offered]
@@ -483,7 +574,7 @@ def _evaluate(criterion, item, offered, *, rule_version):
             passes = actual[0] in rule.values
         elif rule.type == "presence":
             # Source groups prove provenance, not independently verified material content.
-            if rule_version in {"dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16"} and actual[0] is True:
+            if rule_version in {"dynamic-rules-v12", "dynamic-rules-v13", "dynamic-rules-v14", "dynamic-rules-v15", "dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"} and actual[0] is True:
                 return "待人工确认", "material_body_unverified"
             passes = actual[0] == rule.must_be_present
         elif rule.type == "duration" and comparators == {"lt"} and rule.operator == "lt":

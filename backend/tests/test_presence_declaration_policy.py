@@ -40,8 +40,9 @@ def result(sample, proposal):
     return fact, checks(sample, [fact], facts.BINDING_RULE_VERSION)[0]
 
 
-def test_new_bound_reviews_use_v16():
-    assert facts.BINDING_RULE_VERSION == "dynamic-rules-v16"
+def test_new_bound_reviews_require_independent_body_for_a_declaration():
+    _, decision = result(*declaration_sample("declaration"))
+    assert decision["is_formal"] and decision["reason_code"] == "material_body_unverified"
 
 
 @pytest.mark.parametrize("kind", ["declaration", "echo", "body"])

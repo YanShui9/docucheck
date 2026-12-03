@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest'
-import { buildBindingEntry, bindingRequestEntry, evidenceInSelector, rangeLabel } from './itemBindingForm'
+import { buildBindingEntry, bindingRequestEntry, draftFromEntry, evidenceInSelector, newBindingDraft, rangeLabel } from './itemBindingForm'
 import type { BindingDraft } from './itemBindingForm'
 import type { EvidenceRecord } from './api'
 
@@ -14,7 +14,7 @@ const evidence: EvidenceRecord[] = [
 ]
 function draft(): BindingDraft { return { itemId: 'apple', kind: 'xlsx', sheet: '报价', startRow: '4', endRow: '4',
   startColumn: 'A', endColumn: 'C', startPage: '1', endPage: '1', anchorId: 'title', anchorQuote: '苹果',
-  identifierClass: 'category', sku: '', skuAnchorId: '', skuQuote: '', singleItem: false } }
+  identifierClass: 'category', sku: '', skuAnchorId: '', skuQuote: '', sourceName: '', singleItem: false } }
 
 test('range anchor may be outside numeric scope without becoming a numeric quote', () => {
   const entry = buildBindingEntry(draft(), document, [{ item_id: 'apple', name: '苹果' }], evidence, 'xlsx-v1')
@@ -54,6 +54,30 @@ test('expanded output fields never enter the confirmation request', () => {
   const entry = buildBindingEntry(draft(), document, [{ item_id: 'apple', name: '苹果' }], evidence, 'xlsx-v1')
   expect(bindingRequestEntry({ ...entry, supplier: 'vendor', evidence_refs: ['qty'],
     source_fingerprint: 'fp', anchor_fingerprint: 'fp' })).toEqual(entry)
+})
+
+test('optional original name survives staging, request copying and editing without changing old empty requests', () => {
+  const source = [...evidence, { ...evidence[0]!, id: 'sku', source_text: '型号：CARE-OR', cell: 'A4' },
+    { ...evidence[1]!, source_text: '橙子 30 箱' }]
+  const input = { ...draft(), identifierClass: 'sku' as const, sku: 'CARE-OR', skuAnchorId: 'sku',
+    skuQuote: '型号：CARE-OR', sourceName: ' 橙子 ' }
+  const entry = buildBindingEntry(input, { ...document, model_name: 'CARE-OR' },
+    [{ item_id: 'apple', name: '苹果' }], source, 'xlsx-v1')
+  expect(entry.source_name).toBe('橙子')
+  expect(bindingRequestEntry(entry)).toEqual(entry)
+  expect(draftFromEntry(entry).sourceName).toBe('橙子')
+  expect(newBindingDraft().sourceName).toBe('')
+  const old = buildBindingEntry(draft(), document, [{ item_id: 'apple', name: '苹果' }], evidence, 'xlsx-v1')
+  expect(old).not.toHaveProperty('source_name')
+  expect(bindingRequestEntry(old)).not.toHaveProperty('source_name')
+})
+
+test('a source name needs a confirmed SKU and literal text in the selected range', () => {
+  const input = { ...draft(), sourceName: '苹果' }
+  expect(() => buildBindingEntry(input, document, [{ item_id: 'apple', name: '苹果' }], evidence, 'xlsx-v1')).toThrow('型号')
+  const skuInput = { ...input, identifierClass: 'sku' as const, sku: 'CARE-OR', skuAnchorId: 'sku', skuQuote: 'CARE-OR' }
+  expect(() => buildBindingEntry(skuInput, { ...document, model_name: 'CARE-OR' }, [{ item_id: 'apple', name: '苹果' }],
+    [...evidence, { ...evidence[0]!, id: 'sku', source_text: 'CARE-OR' }], 'xlsx-v1')).toThrow('所选范围')
 })
 
 test('PDF preview uses human page numbers and never leaks another page or spreadsheet', () => {

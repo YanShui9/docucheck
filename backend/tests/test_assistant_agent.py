@@ -113,7 +113,7 @@ def test_multiple_tools_execute_none_before_one_bounded_correction(max_calls):
     assert result["usage"]["tools"] == (1 if max_calls == 2 else 0)
     assert "不要执行" not in result["answer"]
     if max_calls == 2:
-        assert result["status"] == "completed" and result["answer"] == "已校正，只执行本条。"
+        assert result["status"] == "completed" and "正式核验" in result["answer"]
         assert result["events"][0]["failure_detail"] == "multiple_tool_calls"
     else:
         assert result["error"] == "model_budget"
@@ -125,9 +125,13 @@ def test_buyer_file_proposal_capability_is_only_available_with_buyer_document(so
     if sources == "supplier_only":
         repo = EvidenceRepository(repo.case_id, repo.revision,
             [document for document in repo.documents if document.role != "requirement"])
-    tools = {schema["function"]["name"] for schema in agent(repo, Decisions()).schemas}
+    assistant = agent(repo, Decisions())
+    tools = {schema["function"]["name"] for schema in assistant.schemas}
+    evidence_tools = {schema["function"]["name"] for schema in assistant.evidence_schemas}
     assert ("propose_checklist" in tools) is (sources == "buyer")
-    assert {"prepare_changes", "read_context", "review_checklist"} <= tools
+    assert ("propose_checklist" in evidence_tools) is (sources == "buyer")
+    assert {"prepare_changes", "read_context"} <= tools
+    assert "review_checklist" not in tools
 
 
 def test_evidence_answer_keeps_verified_original_and_location_in_citations():
@@ -138,7 +142,7 @@ def test_evidence_answer_keeps_verified_original_and_location_in_citations():
     result = agent(repo, provider, retriever=Retriever(repo)).ask("甲供应商苹果数量多少")
     assert result["status"] == "completed"
     assert result["payload"]["kind"] == "evidence"
-    assert result["answer"] == block.text
+    assert block.text in result["answer"] and "原文：" in result["answer"]
     assert result["payload"]["citations"][0]["location"] == "资料!A1"
     assert block.evidence_id not in result["answer"]
     assert result["payload"]["citations"][0]["supplier"] == "甲供应商"
@@ -166,7 +170,7 @@ def test_empty_direct_evidence_marks_this_search_not_found():
 
 def test_formal_delegate_receives_same_budget():
     repo = repository()
-    budget = Budget(max_calls=1)
+    budget = Budget(max_calls=1, model_calls=1)
     received = []
 
     def formal(operation, shared):
@@ -174,7 +178,7 @@ def test_formal_delegate_receives_same_budget():
         shared.reserve([], [])
 
     result = agent(repo, Decisions(("review_checklist", {})), definition=definition(),
-                   formal=formal, budget=budget).ask("审查")
+                   formal=formal, budget=budget).ask("原正式任务的显式重试", formal_operation="review")
     assert received == [("review", budget)]
     assert result["error"] == "model_budget"
     assert result["usage"]["model_calls"] == 1
@@ -190,6 +194,28 @@ def test_changes_are_preview_and_keep_fixed_base():
     assert result["payload"]["kind"] == "changes"
     assert result["payload"]["candidate"]["criteria"][0]["criterion_id"] == "metric-1"
     assert base.criteria[0].rule.value == "10"
+
+
+def test_requirement_candidate_can_follow_a_source_search_without_becoming_an_answer():
+    repo = repository()
+    provider = Decisions(
+        ("search_evidence", {"query": "苹果 数量"}),
+        ("prepare_changes", {"criterion_ids": [], "item_ids": []}),
+        ("propose_changes", {"items": [{"item_id": "apple", "name": "苹果"}], "operations": [
+            {"op": "add", "criterion": {"item_id": "apple", "name": "数量",
+                "rule": {"type": "numeric", "operator": "eq", "value": "12", "unit": "箱"}},
+             "reason": "按本次明确要求整理数量候选"}]}),
+    )
+    budget = Budget(max_decisions=3, max_calls=3, max_tools=8, max_input=200000,
+                    max_output=12000, max_prompt=32768, context_window=32768)
+    result = agent(repo, provider, retriever=Retriever(repo), budget=budget).ask("请把采购12箱苹果整理成指标候选")
+    assert result["status"] == "completed", result["error"]
+    assert result["payload"]["kind"] == "changes"
+    criterion = result["payload"]["candidate"]["criteria"][0]
+    assert criterion["rule"]["value"] == "12"
+    assert criterion["source"]["kind"] == "user_defined"
+    assert result["dynamic_payload"] is None
+    assert result["usage"]["model_calls"] == 3
 
 
 def test_accumulated_source_reads_stop_before_payload_capacity_and_keep_usage():

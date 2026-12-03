@@ -97,9 +97,9 @@ body#keycloak-bg {
 
 .pf-v5-c-form-control input:focus { outline: none !important; }
 
-#username:focus, #password:focus { border-color: var(--docu-focus); box-shadow: 0 0 0 2px rgba(36, 107, 90, 0.16); }
+#username:not(.field-input):focus, #password:not(.input-group-control):focus { border-color: var(--docu-focus); box-shadow: 0 0 0 2px rgba(36, 107, 90, 0.16); }
 
-#username, #password {
+#username:not(.field-input), #password:not(.input-group-control) {
   color: var(--docu-text);
   font-size: 15px;
 }
@@ -107,18 +107,18 @@ body#keycloak-bg {
 input[type="checkbox"] { accent-color: var(--docu-accent); }
 
 /* 主按钮 */
-#kc-login, .pf-v5-c-button.pf-m-primary {
+#kc-login:not(.submit-button), .pf-v5-c-button.pf-m-primary {
   background: var(--docu-accent) !important;
   border-radius: 8px !important;
   min-height: 42px;
   font-weight: 600 !important;
 }
 
-#kc-login:hover, .pf-v5-c-button.pf-m-primary:hover {
+#kc-login:not(.submit-button):hover, .pf-v5-c-button.pf-m-primary:hover {
   background: var(--docu-accent-hover) !important;
 }
 
-#kc-login:focus { outline: 2px solid var(--docu-focus); outline-offset: 2px; }
+#kc-login:not(.submit-button):focus { outline: 2px solid var(--docu-focus); outline-offset: 2px; }
 
 /* 辅助链接与页脚 */
 a { color: #54675a !important; }

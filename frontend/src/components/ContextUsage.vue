@@ -157,6 +157,7 @@ onUnmounted(() => {
         <circle v-if="percent !== null" class="context-usage-ring-fill" cx="10" cy="10" r="7.5"
                 pathLength="100" :stroke-dasharray="`${Math.min(100, percent)} 100`" />
       </svg>
+      <span v-if="percent !== null" aria-hidden="true">{{ numberFormat.format(percent) }}%</span>
     </button>
     <span v-if="!opened" :id="tooltipId" class="context-usage-tooltip" role="tooltip">{{ ringHint }}</span>
     <section v-if="opened" :id="panelId" ref="panel" class="context-usage-card" role="dialog" aria-label="上下文用量" tabindex="-1">

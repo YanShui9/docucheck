@@ -43,11 +43,16 @@ class MessageIn(BaseModel):
     mode: Literal["standard", "thorough"] = "standard"
     expected_revision: int = Field(ge=0)
     operation: Literal["review", "propose_checklist", "assistant"] = "review"
+    expected_checklist_version_id: str | None = Field(default=None, min_length=1, max_length=64)
+    expected_item_binding_version_id: str | None = Field(default=None, min_length=1, max_length=64)
 
     @model_validator(mode="after")
     def revision_scope(self):
         if self.expected_revision == 0 and self.operation != "assistant":
             raise ValueError("revision_zero_requires_assistant")
+        if ((self.expected_checklist_version_id is None) != (self.expected_item_binding_version_id is None)
+                or self.expected_checklist_version_id is not None and self.operation != "review"):
+            raise ValueError("review_versions_require_review")
         return self
 
     @field_validator("content")

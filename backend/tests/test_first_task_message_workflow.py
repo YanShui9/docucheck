@@ -45,9 +45,12 @@ def test_no_prior_message_does_not_echo_current_question(ingestion_case):
 def test_tool_schema_forbids_model_supplied_scope(ingestion_case):
     client, engine, _, case = ingestion_case
     current = send(client, conversation(client, case), "最早原话", "current")
-    provider = Decisions(("read_first_task_message", {"case_id": "other-case"}))
+    invalid = ("read_first_task_message", {"case_id": "other-case"})
+    provider = Decisions(invalid, invalid)
     report = execute(engine, current, provider)
     assert report.status == "partial" and report.error_code == "invalid_output"
+    assert report.model_calls == 2
+    assert not test_task_handoff_workflow.manifest(engine, current).get("first_task_message", {}).get("source")
 
 
 def test_long_original_is_explicitly_partial(ingestion_case):

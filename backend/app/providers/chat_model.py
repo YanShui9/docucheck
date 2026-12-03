@@ -3,7 +3,7 @@
 import math
 import ssl
 
-from jsonschema import Draft202012Validator
+from jsonschema import Draft202012Validator, ValidationError
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, BaseMessage
 from langchain_core.utils.function_calling import convert_to_openai_tool
@@ -85,14 +85,19 @@ def validate_response(
         tool["function"]["name"]: tool["function"]["parameters"] for tool in tools
     }
     ids: set[str] = set()
-    try:
-        for call in response.tool_calls:
-            if not call.get("id") or call["id"] in ids:
-                raise ValueError
-            ids.add(call["id"])
+    for call in response.tool_calls:
+        if not call.get("id") or call["id"] in ids:
+            raise ProviderError("invalid_output", detail="tool_call_id")
+        ids.add(call["id"])
+        if call["name"] not in schemas:
+            raise ProviderError("invalid_output", detail="tool_name")
+        try:
             Draft202012Validator(schemas[call["name"]]).validate(call["args"])
-    except Exception:  # noqa: BLE001 - sanitize all malformed provider payloads
-        raise ProviderError("invalid_output", detail="tool_schema") from None
+        except ValidationError as error:
+            detail = "tool_schema_" + error.validator
+            raise ProviderError("invalid_output", detail=detail if detail in ProviderError._DETAILS else "tool_schema") from None
+        except Exception:  # noqa: BLE001 - sanitize malformed provider payloads
+            raise ProviderError("invalid_output", detail="tool_schema") from None
     return response
 
 
@@ -122,6 +127,8 @@ def _transport_error(error: Exception) -> ProviderError:
         return ProviderError("timeout", outcome_unknown=True)
     if status in {401, 403} or names & {"AuthenticationError", "PermissionDeniedError"}:
         return ProviderError("authentication_error")
+    if status == 402:
+        return ProviderError("insufficient_balance")
     if status == 429 or "RateLimitError" in names:
         return ProviderError("rate_limit")
     if status in {400, 404, 422}:
@@ -168,11 +175,12 @@ class ChatModelProvider:
         *,
         timeout: float,
         max_output_tokens: int,
+        allow_text: bool = False,
     ) -> AIMessage:
         validate_request(messages, timeout, max_output_tokens)
         normalized = normalize_tools(tools)
         return self._invoke(
-            messages, normalized, timeout, max_output_tokens, extraction=False
+            messages, normalized, timeout, max_output_tokens, extraction=False, allow_text=allow_text
         )
 
     def extract(
@@ -197,12 +205,13 @@ class ChatModelProvider:
         max_output_tokens: int,
         *,
         extraction: bool,
+        allow_text: bool = False,
     ) -> AIMessage:
         try:
             options = {"parallel_tool_calls": False}
             if tools:
                 options["tool_choice"] = (
-                    tools[0]["function"]["name"] if extraction else "required"
+                    "auto" if allow_text else tools[0]["function"]["name"] if extraction or len(tools) == 1 else "required"
                 )
             # This boundary does not opt into external tracing, even when the
             # surrounding shell enables LangSmith globally.
@@ -218,4 +227,8 @@ class ChatModelProvider:
                 )
         except Exception as error:  # noqa: BLE001 - external transport boundary
             raise _transport_error(error) from None
-        return validate_response(response, tools, extraction=extraction)
+        try:
+            return validate_response(response, tools, extraction=extraction)
+        except ProviderError as error:
+            error.usage_metadata = getattr(response, "usage_metadata", None)
+            raise

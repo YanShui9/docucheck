@@ -22,7 +22,7 @@ class SnapshotLoadError(ValueError):
 def load_agent_snapshot(engine: Engine, case_id: str,
                         snapshot_id: str, *, document_ids: tuple[str, ...] | None = None,
                         allow_empty: bool = False) -> EvidenceRepository:
-    if document_ids is not None and (not 1 <= len(document_ids) <= 7
+    if document_ids is not None and (not 1 <= len(document_ids) <= 20
             or len(set(document_ids)) != len(document_ids)):
         raise SnapshotLoadError("snapshot_document_scope")
     with engine.connect() as connection:
@@ -34,6 +34,7 @@ def load_agent_snapshot(engine: Engine, case_id: str,
             raise SnapshotLoadError("snapshot_not_found")
         document_rows = connection.execute(select(
             document_versions, suppliers.c.handle.label("supplier_handle"),
+            suppliers.c.name.label("supplier_name"),
         ).select_from(document_versions.outerjoin(
             suppliers, document_versions.c.supplier_id == suppliers.c.id,
         )).where(
@@ -111,6 +112,8 @@ def load_agent_snapshot(engine: Engine, case_id: str,
                                   snapshot_id=snapshot_id,
                                   scoped_blocks=tuple(scoped),
                                   document_names={row["id"]: row["original_name"]
-                                                  for row in document_rows})
+                                                  for row in document_rows},
+                                  supplier_names={row["supplier_handle"]: row["supplier_name"]
+                                                  for row in document_rows if row["supplier_handle"]})
     except ValueError as exc:
         raise SnapshotLoadError("snapshot_not_ready") from exc

@@ -24,6 +24,7 @@ from sqlalchemy import Engine, create_engine, select
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from ..db.api_queries import ApiQueries, ApiQueryError
+from ..db.case_assessment import AssessmentError
 from ..db.case_deletion import CaseDeletion, CaseDeletionError
 from ..db.checklist_repository import ChecklistError
 from ..db.connection import ROOT, database_url
@@ -44,6 +45,7 @@ from ..db.run_repository import RepositoryError, RunRepository, SubmitRun
 from ..db.upload_intents import UploadIntents
 from ..db.workspace import WorkspaceAccessError, WorkspaceRepository
 from ..vector_store.target import configured_target
+from .assessments import assessment_router
 from .auth import AuthenticationError, Principal, authenticator_from_env
 from .body_limit import MAX_UPLOAD_BODY_BYTES, UploadBodyLimitMiddleware
 from .checklists import checklist_router
@@ -94,6 +96,10 @@ def _error(request: Request, status: int, code: str, details: object = None):
 
 
 def _domain_status(code: str) -> int:
+    if code in {"case_archived", "replacement_target_required", "replacement_target_changed", "assessment_version_changed"}:
+        return 409
+    if code.startswith("assessment_"):
+        return 422
     if code in {"item_binding_checklist_changed", "item_binding_revision_conflict", "item_binding_source_changed"}:
         return 409
     if code in {"item_binding_invalid", "item_binding_confirmation_required", "item_binding_source", "item_binding_range"}:
@@ -112,7 +118,7 @@ def _domain_status(code: str) -> int:
         return 404
     if code in {"snapshot_not_ready", "revision_conflict", "snapshot_changed",
                 "index_snapshot_changed", "stale_index_claim",
-                "idempotency_conflict", "stale_attempt", "invalid_transition",
+                "idempotency_conflict", "review_context_changed", "stale_attempt", "invalid_transition",
                 "supplier_conflict", "conversation_busy", "dynamic_scope", "upload_expired"}:
         return 409
     if code in {"case_busy", "source_run_not_current", "facts_unavailable",
@@ -202,6 +208,7 @@ def create_app(engine: Engine | None = None, authenticator=None) -> FastAPI:
         response.headers["X-Request-ID"] = request.state.request_id
         return response
 
+    @app.exception_handler(AssessmentError)
     @app.exception_handler(ApiQueryError)
     @app.exception_handler(RepositoryError)
     @app.exception_handler(DocumentError)
@@ -370,6 +377,8 @@ def create_app(engine: Engine | None = None, authenticator=None) -> FastAPI:
                         supplier_handle: Annotated[str | None, Form()] = None,
                         supplier_name: Annotated[str | None, Form()] = None,
                         model_name: Annotated[str | None, Form()] = None,
+                        upload_mode: Annotated[Literal["append", "replace"], Form()] = "replace",
+                        replace_document_id: Annotated[str | None, Form()] = None,
                         idempotency_key: str = Header(
                             alias="Idempotency-Key", min_length=1, max_length=255,
                         )):
@@ -384,6 +393,7 @@ def create_app(engine: Engine | None = None, authenticator=None) -> FastAPI:
                     case_id=case_id, expected_revision=expected_revision,
                     role=role, supplier_handle=supplier_handle,
                     supplier_name=supplier_name, model_name=model_name,
+                    upload_mode=upload_mode, replace_document_id=replace_document_id,
                     idempotency_key=idempotency_key,
                     document_id=saved.document_id, original_name=saved.original_name,
                     storage_key=saved.storage_key, source_sha256=saved.source_sha256,
@@ -524,6 +534,8 @@ def create_app(engine: Engine | None = None, authenticator=None) -> FastAPI:
             case_id=case_id, conversation_id=conversation_id,
             snapshot_id=snapshot_id, expected_revision=body.expected_revision,
             content=body.content, mode=body.mode,
+            expected_checklist_version_id=body.expected_checklist_version_id,
+            expected_item_binding_version_id=body.expected_item_binding_version_id,
             idempotency_key=idempotency_key,
             requester_key=request.state.principal.key if authenticator.enabled else None,
             workflow=("assistant" if body.operation == "assistant" else
@@ -640,6 +652,7 @@ def create_app(engine: Engine | None = None, authenticator=None) -> FastAPI:
         response.headers["Location"] = f"/api/v1/agent-runs/{run_id}"
         return {"run_id": receipt.run_id, "attempt_id": receipt.attempt_id}
 
+    router.include_router(assessment_router(engine))
     app.include_router(router)
     app.include_router(checklist_router(engine))
     app.include_router(item_binding_router(engine))

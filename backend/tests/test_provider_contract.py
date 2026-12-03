@@ -80,7 +80,7 @@ def test_decide_passes_messages_tools_deadline_and_output_limit():
     request = model.requests[0]
     assert request["messages"] == MESSAGES
     assert request["tools"] == [TOOL]
-    assert request["tool_choice"] == "required"
+    assert request["tool_choice"] == "read_source"
     assert request["timeout"] == 2.5
     assert request["max_tokens"] == 128
     assert request["retries"] == 0
@@ -156,7 +156,7 @@ def test_extract_rejects_unstructured_invalid_or_multiple_results(response):
         {"name": "MemoryFacts", "args": "{sk-secret", "id": "c1", "error": "bad JSON"}
     ], response_metadata={"finish_reason": "length"}), "output_limit"),
     (AIMessage(content="sk-secret"), "missing_tool_call"),
-    (tool_response("MemoryFacts", {"memory_gb": "sk-secret"}), "tool_schema"),
+    (tool_response("MemoryFacts", {"memory_gb": "sk-secret"}), "tool_schema_type"),
 ])
 def test_extract_invalid_output_exposes_only_safe_category(response, detail):
     from backend.app.providers import ChatModelProvider, ProviderError
@@ -169,6 +169,32 @@ def test_extract_invalid_output_exposes_only_safe_category(response, detail):
     assert caught.value.code == "invalid_output"
     assert caught.value.detail == detail
     assert "sk-secret" not in repr(caught.value)
+
+
+@pytest.mark.parametrize(("name", "args", "detail"), [
+    ("sk-secret", {"memory_gb": 16}, "tool_name"),
+    ("MemoryFacts", {"memory_gb": "sk-secret"}, "tool_schema_type"),
+])
+def test_invalid_tool_response_preserves_usage_and_identifies_safe_failure(name, args, detail):
+    from backend.app.providers import ChatModelProvider, ProviderError
+
+    response = tool_response(name, args)
+    model = RecordingChatModel(responses=[response])
+    with pytest.raises(ProviderError) as caught:
+        ChatModelProvider(model).extract(MESSAGES, SCHEMA, timeout=1, max_output_tokens=50)
+    assert caught.value.detail == detail
+    assert caught.value.usage_metadata == response.usage_metadata
+    assert "sk-secret" not in repr(caught.value)
+    assert len(model.requests) == 1
+
+
+def test_non_ai_response_keeps_safe_message_type_error():
+    from backend.app.providers import ChatModelProvider, ProviderError
+
+    model = RecordingChatModel(responses=[HumanMessage(content='sk-secret')])
+    with pytest.raises(ProviderError) as caught:
+        ChatModelProvider(model).decide(MESSAGES, [TOOL], timeout=1, max_output_tokens=50)
+    assert caught.value.detail == 'message_type' and caught.value.usage_metadata is None
 
 
 def test_unexpected_finish_reason_type_cannot_escape_provider_error_boundary():
@@ -484,16 +510,14 @@ def test_deepseek_adapter_sends_supported_token_limit_and_tool_choice(operation)
     assert requests[0]["max_tokens"] == 32
     assert "max_completion_tokens" not in requests[0]
     assert "parallel_tool_calls" not in requests[0]
-    if operation == "extract":
-        assert requests[0]["tool_choice"]["function"]["name"] == "MemoryFacts"
-    else:
-        assert requests[0]["tool_choice"] == "required"
+    assert requests[0]["tool_choice"]["function"]["name"] == "MemoryFacts"
 
 
 @pytest.mark.parametrize(
     "status,code,unknown",
     [
         (401, "authentication_error", False),
+        (402, "insufficient_balance", False),
         (429, "rate_limit", False),
         (503, "provider_error", True),
     ],

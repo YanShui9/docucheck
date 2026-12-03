@@ -56,6 +56,9 @@ test('buyer requirements have no supplier attribution entry and historical suppl
     documents: [{ ...document, role: 'quote', supplier_handle: 'vendor' }] } })
   await wrapper.findAll('button').find(button => button.text() === '查看品目对应')!.trigger('click')
   expect(wrapper.findComponent({ name: 'DocumentItemBindings' }).props('historical')).toBe(true)
+  await wrapper.setProps({ canWrite: false, busy: true })
+  await wrapper.get('.document-name').trigger('click')
+  expect(wrapper.emitted('openDocument')?.[0]?.[0]).toEqual({ caseId: 'case', snapshotId: 'snap', documentId: 'doc' })
   wrapper.unmount()
 })
 test('generic supplier materials can upload without inventing an electronic device model', async () => {
@@ -69,6 +72,24 @@ test('generic supplier materials can upload without inventing an electronic devi
   expect(wrapper.emitted('upload')).toHaveLength(1)
   expect((wrapper.emitted('upload')![0]![0] as { modelName: string }).modelName).toBe('')
   wrapper.unmount()
+})
+
+test('dropping a PDF keeps the upload explicit and clears the selection when the task changes', async () => {
+  const selectedCase = { id: 'case-a', project_id: 'project-a', revision: 1, created_at: '' }
+  const wrapper = mount(DocumentsPanel, { props: { selectedCase, documents: null,
+    snapshots: [], nextSnapshotBefore: null, loadingOlder: false, selectedHistoryId: null, historyDocuments: null,
+    historyLoading: false, historyError: '', canWrite: true, busy: false } })
+  try {
+    const file = new File(['PDF example'], '采购需求.pdf', { type: 'application/pdf' })
+    await wrapper.get('.upload-dropzone').trigger('drop', { dataTransfer: { files: [file] } })
+    expect(wrapper.get('.upload-dropzone').text()).toContain(file.name)
+    expect(wrapper.emitted('upload')).toBeUndefined()
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('upload')?.[0]?.[0]).toMatchObject({ file, role: 'requirement' })
+    await wrapper.setProps({ selectedCase: { ...selectedCase, id: 'case-b' } })
+    await wrapper.get('form').trigger('submit')
+    expect(wrapper.emitted('upload')).toHaveLength(1)
+  } finally { wrapper.unmount() }
 })
 
 test.each(['', '红富士-一级'])('supplier material uses generic product identification: %s', modelName => {

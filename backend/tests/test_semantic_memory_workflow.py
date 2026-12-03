@@ -59,6 +59,9 @@ def populate(case):
 def test_worker_saves_semantic_memory_and_recent_originals_remain_readable(ingestion_case):
     client, engine, _, _ = ingestion_case
     conv, receipts = populate(ingestion_case)
+    old_url = f"/api/v1/agent-runs/{receipts[0]['run_id']}/assistant-result"
+    original = client.get(old_url)
+    assert original.status_code == 200 and original.json()["result"]["answer"]
     provider, receipt = SummarizingProvider(), send(client, conv, "with-summary")
     report = execute_run(engine, receipt["run_id"], receipt["attempt_id"], provider, heartbeat_interval_seconds=60)
     assert report.status == "completed" and provider.summary_calls == 1 and report.model_calls == 2
@@ -70,8 +73,8 @@ def test_worker_saves_semantic_memory_and_recent_originals_remain_readable(inges
     assert manifest["semantic_memory"]["summary_id"]
     assert "旧答复需要核实" not in json.dumps(manifest, ensure_ascii=False)
     # Existing immutable conversations and phases are preserved.
-    old = client.get(f"/api/v1/agent-runs/{receipts[0]['run_id']}/assistant-result")
-    assert old.status_code == 200 and "讨论说明" in old.json()["result"]["answer"]
+    old = client.get(old_url)
+    assert old.status_code == 200 and old.json()["result"] == original.json()["result"]
     next_provider, next_receipt = SummarizingProvider(), send(client, conv, "keep-summary")
     next_report = execute_run(engine, next_receipt["run_id"], next_receipt["attempt_id"], next_provider, heartbeat_interval_seconds=60)
     assert next_report.status == "completed" and next_provider.summary_calls == 0

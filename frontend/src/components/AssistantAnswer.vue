@@ -5,6 +5,7 @@ import type { AssistantCitation } from '../api'
 import { accessToken } from '../auth'
 import { displayAnswer, hasReviewSources, validReviewSources } from '../answerDisplay'
 import type { ReviewSource } from '../answerDisplay'
+import MessageContent from './chat/MessageContent.vue'
 
 const props = defineProps<{
   answer: string; kind?: string; citations?: AssistantCitation[];
@@ -62,14 +63,14 @@ onUnmounted(() => { ++generation; controller?.abort() })
 
 <template>
   <div class="assistant-answer">
-    <p class="answer-text">{{ view.text }}</p>
+    <MessageContent :text="view.text" />
     <div v-if="first.length" class="chat-citations" aria-label="答复来源">
-      <button v-for="source in first" :key="source.evidence_id" type="button" @click="emit('cite', source.evidence_id)">{{ source.numbers.map(number => `[${number}]`).join('') }} {{ source.file_name }} · {{ source.location }} ↗</button>
+      <button v-for="source in first" :key="source.evidence_id" type="button" :title="source.file_name" @click="emit('cite', source.evidence_id)"><span class="citation-number">{{ source.numbers.map(number => `[${number}]`).join('') }}</span> {{ source.file_name }} · {{ source.location }} ↗</button>
     </div>
     <details v-if="rest.length" class="answer-more-sources">
       <summary>查看其余 {{ rest.length }} 处来源</summary>
       <div class="chat-citations">
-        <button v-for="source in rest" :key="source.evidence_id" type="button" @click="emit('cite', source.evidence_id)">{{ source.numbers.map(number => `[${number}]`).join('') }} {{ source.file_name }} · {{ source.location }} ↗</button>
+        <button v-for="source in rest" :key="source.evidence_id" type="button" :title="source.file_name" @click="emit('cite', source.evidence_id)"><span class="citation-number">{{ source.numbers.map(number => `[${number}]`).join('') }}</span> {{ source.file_name }} · {{ source.location }} ↗</button>
       </div>
     </details>
     <p v-if="loading" class="state-note" role="status">正在读取来源…</p>

@@ -46,6 +46,8 @@ class SqlEvidenceRepository(EvidenceRepository):
 def protect_sources(engine: Engine, repo: EvidenceRepository, validate: Callable[[], None]) -> SqlEvidenceRepository:
     protected = SqlEvidenceRepository(repo.case_id, repo.revision, list(repo.documents),
         snapshot_id=repo.snapshot_id, scoped_blocks=repo.blocks,
-        document_names={d.document_id: repo.source_name(d.document_id) for d in repo.documents})
+        document_names={d.document_id: repo.source_name(d.document_id) for d in repo.documents},
+        supplier_names={d.supplier: repo.supplier_name(d.supplier) for d in repo.documents
+                        if d.supplier and repo.supplier_name(d.supplier) is not None})
     protected.engine, protected.validate_access = engine, validate
     return protected

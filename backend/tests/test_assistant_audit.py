@@ -185,3 +185,37 @@ def test_context_rejection_records_actual_failed_request_size():
     assert result['context']['input_bound'] > result['context']['prompt_limit']
     assert result['context']['max_attempt_bound'] == result['context']['input_bound']
     assert not provider.requests
+
+def test_three_source_reads_keep_earlier_quantity_visible_to_final_answer():
+    import json
+
+    original = repository().documents[1]
+    blocks = tuple(EvidenceBlock(str(i), original.document_id, text, sheet="报价", cell=f"B{i + 2}")
+                   for i, text in enumerate(("采购数量10台", "单价4800元/台", "订单确认后7个自然日交付")))
+    repo = EvidenceRepository("case", 1, [replace(original, parsed=replace(original.parsed, blocks=blocks))])
+    blocks = repo.blocks
+
+    class SeparateRows(Retriever):
+        def search(self, query, **kwargs):
+            block = blocks[int(query)]
+            return [{"evidence_refs": [block.evidence_id]}]
+
+    class Provider:
+        calls = 0
+
+        def decide(self, messages, schemas, **kwargs):
+            self.calls += 1
+            if self.calls <= 3:
+                return call("search_evidence", {"query": str(self.calls - 1)})
+            sources = [row for message in messages if message.type == "tool"
+                       for row in json.loads(message.content).get("sources", [])]
+            assert any(row["text"] == "采购数量10台" for row in sources), "earlier quantity disappeared"
+            assert {row["evidence_id"] for row in sources} == {b.evidence_id for b in blocks}
+            assert len(sources) == 3
+            return call("answer_evidence", {"answer": "报价为10台，每台4800元。", "citations": [
+                {"evidence_id": b.evidence_id, "quote": b.text} for b in blocks[:2]]})
+
+    result = AssistantAgent(repo, Provider(), retriever=SeparateRows(repo)).ask("对比数量、报价和交期")
+    assert result["status"] == "completed" and result["usage"]["model_calls"] == 4
+    assert len(result["payload"]["source_windows"]) == 3
+    verify_windows(repo, result["payload"])

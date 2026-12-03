@@ -1,0 +1,490 @@
+{
+  "protocol": "fresh-material-first-pass-v1",
+  "date": "2026-11-16",
+  "synthetic": true,
+  "author_visible": true,
+  "independent_human_holdout": false,
+  "license": "CC0-1.0",
+  "format_scope": "XLSX only; field-value rows; PDF/OCR not assessed",
+  "source_confirmation": "scripted operator confirms current SKU ranges; only ssd A explicitly confirms source_name=移动SSD",
+  "all_currency": "Chinese yuan as written by 元; no mixed currency in this synthetic scenario",
+  "cases": [
+    {
+      "case_id": "charger",
+      "item": {
+        "item_id": "product",
+        "name": "USB-C充电器",
+        "specification": "CHG-65W"
+      },
+      "criteria": [
+        {
+          "criterion_id": "quantity",
+          "item_id": "product",
+          "name": "采购数量",
+          "rule": {
+            "type": "numeric",
+            "operator": "eq",
+            "value": "24",
+            "unit": "个"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        },
+        {
+          "criterion_id": "price",
+          "item_id": "product",
+          "name": "含税单价",
+          "rule": {
+            "type": "money",
+            "operator": "lte",
+            "value": "90",
+            "currency": "CNY",
+            "per_unit": "个",
+            "tax_basis": "included"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        },
+        {
+          "criterion_id": "delivery",
+          "item_id": "product",
+          "name": "交付期限",
+          "rule": {
+            "type": "duration",
+            "operator": "lte",
+            "value": "5",
+            "calendar": "natural_days",
+            "start_event": "订单确认"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        }
+      ],
+      "sources": [
+        {
+          "source_id": "charger_a_quote",
+          "supplier_handle": "a",
+          "supplier_name": "景川电子甲",
+          "role": "quote",
+          "quantity_label": "采购数量",
+          "quantity": "24个",
+          "price_label": "含税单价",
+          "price": "88元/个，含税。",
+          "delivery": "订单确认后4个自然日交付。",
+          "source_name_confirmation": null,
+          "filename": "charger_a_quote.xlsx",
+          "sheet": "资料",
+          "rows": [
+            [
+              "采购品目",
+              "USB-C充电器"
+            ],
+            [
+              "供应商",
+              "景川电子甲"
+            ],
+            [
+              "型号",
+              "CHG-65W"
+            ],
+            [
+              "采购数量",
+              "24个"
+            ],
+            [
+              "含税单价",
+              "88元/个，含税。"
+            ],
+            [
+              "交付期限",
+              "订单确认后4个自然日交付。"
+            ]
+          ],
+          "path": "inputs/charger/charger_a_quote.xlsx"
+        },
+        {
+          "source_id": "charger_b_quote",
+          "supplier_handle": "b",
+          "supplier_name": "景川电子乙",
+          "role": "quote",
+          "quantity_label": "采购数量",
+          "quantity": "20个",
+          "price_label": "含税单价",
+          "price": "95元/个，含税。",
+          "delivery": "订单确认后6个自然日交付。",
+          "source_name_confirmation": null,
+          "filename": "charger_b_quote.xlsx",
+          "sheet": "资料",
+          "rows": [
+            [
+              "采购品目",
+              "USB-C充电器"
+            ],
+            [
+              "供应商",
+              "景川电子乙"
+            ],
+            [
+              "型号",
+              "CHG-65W"
+            ],
+            [
+              "采购数量",
+              "20个"
+            ],
+            [
+              "含税单价",
+              "95元/个，含税。"
+            ],
+            [
+              "交付期限",
+              "订单确认后6个自然日交付。"
+            ]
+          ],
+          "path": "inputs/charger/charger_b_quote.xlsx"
+        }
+      ],
+      "setup": {
+        "file_operation": "supplement",
+        "all_listed_sources_current": true,
+        "single_item_each_file": true,
+        "supplier_sku_confirmed": true
+      }
+    },
+    {
+      "case_id": "printer",
+      "item": {
+        "item_id": "product",
+        "name": "标签打印机",
+        "specification": "LABEL-P2"
+      },
+      "criteria": [
+        {
+          "criterion_id": "quantity",
+          "item_id": "product",
+          "name": "采购数量",
+          "rule": {
+            "type": "numeric",
+            "operator": "eq",
+            "value": "6",
+            "unit": "台"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        },
+        {
+          "criterion_id": "price",
+          "item_id": "product",
+          "name": "不含税单价",
+          "rule": {
+            "type": "money",
+            "operator": "lte",
+            "value": "420",
+            "currency": "CNY",
+            "per_unit": "台",
+            "tax_basis": "excluded"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        },
+        {
+          "criterion_id": "delivery",
+          "item_id": "product",
+          "name": "交付期限",
+          "rule": {
+            "type": "duration",
+            "operator": "lte",
+            "value": "4",
+            "calendar": "working_days",
+            "start_event": "签收订单"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        }
+      ],
+      "sources": [
+        {
+          "source_id": "printer_a_quote",
+          "supplier_handle": "a",
+          "supplier_name": "信禾设备甲",
+          "role": "quote",
+          "quantity_label": "采购数量",
+          "quantity": "6台",
+          "price_label": "不含税单价",
+          "price": "400元/台，不含税。",
+          "delivery": "签收订单后3个工作日交付。",
+          "source_name_confirmation": null,
+          "filename": "printer_a_quote.xlsx",
+          "sheet": "资料",
+          "rows": [
+            [
+              "采购品目",
+              "标签打印机"
+            ],
+            [
+              "供应商",
+              "信禾设备甲"
+            ],
+            [
+              "型号",
+              "LABEL-P2"
+            ],
+            [
+              "采购数量",
+              "6台"
+            ],
+            [
+              "不含税单价",
+              "400元/台，不含税。"
+            ],
+            [
+              "交付期限",
+              "签收订单后3个工作日交付。"
+            ]
+          ],
+          "path": "inputs/printer/printer_a_quote.xlsx"
+        },
+        {
+          "source_id": "printer_a_supply",
+          "supplier_handle": "a",
+          "supplier_name": "信禾设备甲",
+          "role": "spec",
+          "quantity_label": "采购数量",
+          "quantity": "8台",
+          "price_label": "单价",
+          "price": null,
+          "delivery": null,
+          "source_name_confirmation": null,
+          "filename": "printer_a_supply.xlsx",
+          "sheet": "资料",
+          "rows": [
+            [
+              "采购品目",
+              "标签打印机"
+            ],
+            [
+              "供应商",
+              "信禾设备甲"
+            ],
+            [
+              "型号",
+              "LABEL-P2"
+            ],
+            [
+              "采购数量",
+              "8台"
+            ]
+          ],
+          "path": "inputs/printer/printer_a_supply.xlsx"
+        },
+        {
+          "source_id": "printer_b_quote",
+          "supplier_handle": "b",
+          "supplier_name": "信禾设备乙",
+          "role": "quote",
+          "quantity_label": "采购数量",
+          "quantity": "6台",
+          "price_label": "不含税单价",
+          "price": "本次未报价。",
+          "delivery": "订单确认后4个自然日交付。",
+          "source_name_confirmation": null,
+          "filename": "printer_b_quote.xlsx",
+          "sheet": "资料",
+          "rows": [
+            [
+              "采购品目",
+              "标签打印机"
+            ],
+            [
+              "供应商",
+              "信禾设备乙"
+            ],
+            [
+              "型号",
+              "LABEL-P2"
+            ],
+            [
+              "采购数量",
+              "6台"
+            ],
+            [
+              "不含税单价",
+              "本次未报价。"
+            ],
+            [
+              "交付期限",
+              "订单确认后4个自然日交付。"
+            ]
+          ],
+          "path": "inputs/printer/printer_b_quote.xlsx"
+        }
+      ],
+      "setup": {
+        "file_operation": "supplement",
+        "all_listed_sources_current": true,
+        "single_item_each_file": true,
+        "supplier_sku_confirmed": true
+      }
+    },
+    {
+      "case_id": "ssd",
+      "item": {
+        "item_id": "product",
+        "name": "便携固态硬盘",
+        "specification": "SSD-T1"
+      },
+      "criteria": [
+        {
+          "criterion_id": "quantity",
+          "item_id": "product",
+          "name": "采购数量",
+          "rule": {
+            "type": "numeric",
+            "operator": "eq",
+            "value": "12",
+            "unit": "件"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        },
+        {
+          "criterion_id": "price",
+          "item_id": "product",
+          "name": "不含税单价",
+          "rule": {
+            "type": "money",
+            "operator": "lte",
+            "value": "520",
+            "currency": "CNY",
+            "per_unit": "件",
+            "tax_basis": "excluded"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        },
+        {
+          "criterion_id": "delivery",
+          "item_id": "product",
+          "name": "交付期限",
+          "rule": {
+            "type": "duration",
+            "operator": "lte",
+            "value": "3",
+            "calendar": "natural_days",
+            "start_event": "订单确认"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        }
+      ],
+      "sources": [
+        {
+          "source_id": "ssd_a_quote",
+          "supplier_handle": "a",
+          "supplier_name": "云桥存储甲",
+          "role": "quote",
+          "quantity_label": "移动SSD采购数量",
+          "quantity": "12件，每件0.1千克。",
+          "price_label": "移动SSD单价",
+          "price": "510元/件，不含税；随附发票说明写单价含税。",
+          "delivery": "订单确认后2个自然日交付。",
+          "source_name_confirmation": "移动SSD",
+          "filename": "ssd_a_quote.xlsx",
+          "sheet": "资料",
+          "rows": [
+            [
+              "采购品目",
+              "便携固态硬盘"
+            ],
+            [
+              "供应商",
+              "云桥存储甲"
+            ],
+            [
+              "型号",
+              "SSD-T1"
+            ],
+            [
+              "移动SSD采购数量",
+              "12件，每件0.1千克。"
+            ],
+            [
+              "移动SSD单价",
+              "510元/件，不含税；随附发票说明写单价含税。"
+            ],
+            [
+              "交付期限",
+              "订单确认后2个自然日交付。"
+            ]
+          ],
+          "path": "inputs/ssd/ssd_a_quote.xlsx"
+        },
+        {
+          "source_id": "ssd_b_quote",
+          "supplier_handle": "b",
+          "supplier_name": "云桥存储乙",
+          "role": "quote",
+          "quantity_label": "采购数量",
+          "quantity": "12套",
+          "price_label": "不含税单价",
+          "price": "500元/件，不含税。",
+          "delivery": "订单确认后3个工作日交付。",
+          "source_name_confirmation": null,
+          "filename": "ssd_b_quote.xlsx",
+          "sheet": "资料",
+          "rows": [
+            [
+              "采购品目",
+              "便携固态硬盘"
+            ],
+            [
+              "供应商",
+              "云桥存储乙"
+            ],
+            [
+              "型号",
+              "SSD-T1"
+            ],
+            [
+              "采购数量",
+              "12套"
+            ],
+            [
+              "不含税单价",
+              "500元/件，不含税。"
+            ],
+            [
+              "交付期限",
+              "订单确认后3个工作日交付。"
+            ]
+          ],
+          "path": "inputs/ssd/ssd_b_quote.xlsx"
+        }
+      ],
+      "setup": {
+        "file_operation": "supplement",
+        "all_listed_sources_current": true,
+        "single_item_each_file": true,
+        "supplier_sku_confirmed": true
+      }
+    }
+  ]
+}

@@ -1,0 +1,116 @@
+@import 'tailwindcss/theme.css' layer(theme);
+@import 'tailwindcss/utilities.css' layer(utilities);
+@source '../components/';
+
+@theme inline {
+  --color-background: var(--bg-canvas);
+  --color-foreground: var(--ink-primary);
+  --color-primary: var(--accent);
+  --color-primary-foreground: var(--bg-surface);
+  --color-secondary: var(--bg-subtle);
+  --color-secondary-foreground: var(--ink-secondary);
+  --color-accent: var(--accent-tint);
+  --color-accent-foreground: var(--accent);
+  --color-destructive: var(--danger-ink);
+  --color-ring: var(--accent);
+  --color-input: var(--border-strong);
+}
+
+:root {
+  --bg-canvas: #faf9f7;
+  --bg-surface: #ffffff;
+  --bg-sidebar: #f4f5f7;
+  --bg-subtle: #eff1f5;
+  --bg-table-head: #f7f8fa;
+  --bg-hover: rgba(24, 33, 48, 0.045);
+  --bg-row-hover: #f9fafc;
+  --ink-primary: #212836;
+  --ink-secondary: #4f596c;
+  --ink-muted: #687285;
+  --border-subtle: rgba(24, 33, 48, 0.082);
+  --border-strong: rgba(24, 33, 48, 0.155);
+  --checkbox-border: #7b8595;
+  --accent: #1d4696;
+  --accent-hover: #173a80;
+  --accent-pressed: #122e66;
+  --accent-tint: rgba(29, 70, 150, 0.072);
+  --accent-ring: rgba(29, 70, 150, 0.2);
+  --accent-gradient: linear-gradient(155deg, #2553ad, var(--accent) 65%, var(--accent-hover));
+
+  --status-pass-ink: #16613e;
+  --status-pass-bg: #eef8f2;
+  --status-pass-dot: #208655;
+  --status-pass-border: rgba(22, 97, 62, 0.15);
+  --status-fail-ink: #a6251c;
+  --status-fail-bg: #fdf1f0;
+  --status-fail-dot: #cf362b;
+  --status-fail-border: rgba(166, 37, 28, 0.16);
+  --status-conflict-ink: #964b0c;
+  --status-conflict-bg: #fef6ea;
+  --status-conflict-dot: #c96b14;
+  --status-conflict-border: rgba(150, 75, 12, 0.16);
+  --status-neutral-ink: #3c4e73;
+  --status-neutral-bg: #f1f4fa;
+  --status-neutral-dot: #5b72a1;
+  --status-neutral-border: rgba(60, 78, 115, 0.15);
+  --danger-ink: var(--status-fail-ink);
+
+  --chat-accent: var(--accent);
+  --chat-muted: var(--ink-muted);
+  --chat-border: var(--border-subtle);
+  --chat-surface: var(--bg-surface);
+  --chat-background: var(--bg-canvas);
+  --chat-selection: var(--accent-tint);
+
+  --font-main: "Segoe UI", "SF Pro Text", "LXGW WenKai Screen", "PingFang SC", "Microsoft YaHei", sans-serif;
+  --font-editorial: "LXGW WenKai Screen", var(--font-main);
+  --text-heading: 1.125rem;
+  --text-body: 0.90625rem;
+  --text-sm: 0.8125rem;
+  --radius-sm: 8px;
+  --radius-md: 11px;
+  --radius-lg: 16px;
+  --shadow-surface: 0 1px 2px #0f172a09, 0 4px 12px #0f172a05;
+  --shadow-raised: 0 16px 40px #0f172a1c, 0 2px 6px #0f172a0f;
+  --shadow-primary: 0 1px 2px #14244a2b, inset 0 1px 0 #fff3;
+  --modal-scrim: radial-gradient(circle at 50% 30%, rgba(15, 23, 42, .2), rgba(15, 23, 42, .36));
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-fast: 150ms;
+  --dur-base: 210ms;
+}
+
+.workspace-tree, .chat-scroll, .work-page-body, .matrix-scroll, .original-modal, .preparation-body, .search-results {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+}
+
+select:not([multiple]) {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%23687285' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 8px center;
+  background-size: 13px 13px;
+  padding-right: 26px;
+}
+select:not([multiple]).field-control { padding-inline-end: 28px; }
+
+input[type="checkbox"] {
+  appearance: none;
+  flex: none;
+  width: 17px;
+  height: 17px;
+  margin: 0;
+  border: 1px solid var(--checkbox-border);
+  border-radius: 5px;
+  background: var(--bg-surface);
+  vertical-align: middle;
+  cursor: pointer;
+}
+input[type="checkbox"]:checked {
+  border-color: var(--accent);
+  background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 8 2.5 2.5L12 5' fill='none' stroke='white' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center / 14px no-repeat;
+}
+input[type="checkbox"]:disabled { cursor: not-allowed; opacity: .6; }
+@media (forced-colors: active) {
+  select:not([multiple]), input[type="checkbox"] { appearance: auto; background-image: none; }
+}

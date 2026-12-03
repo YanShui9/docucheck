@@ -36,7 +36,7 @@ test('a source response arriving after the timeout cannot replace the original a
   expect(wrapper.text()).toContain('来源暂时无法读取')
   expect(wrapper.text()).not.toContain('正在读取来源')
   release(result); await flushPromises()
-  expect(wrapper.get('.answer-text').text()).toBe(answer)
+  expect(wrapper.findComponent({ name: 'MessageContent' }).props('text')).toBe(answer)
   expect(wrapper.find('.chat-citations').exists()).toBe(false)
   expect(wrapper.text()).toContain('来源暂时无法读取')
   wrapper.unmount()
@@ -61,7 +61,7 @@ test('late source responses cannot enter another snapshot', async () => {
   const wrapper = mount(AssistantAnswer, { props })
   await wrapper.setProps({ snapshotId: 'new-snap', kind: 'chat', answer: '新的答复' })
   release(result); await flushPromises()
-  expect(wrapper.get('.answer-text').text()).toBe('新的答复')
+  expect(wrapper.findComponent({ name: 'MessageContent' }).props('text')).toBe('新的答复')
   expect(wrapper.find('.chat-citations').exists()).toBe(false)
   expect(wrapper.find('.answer-original').exists()).toBe(false)
   wrapper.unmount()
@@ -88,9 +88,9 @@ test('source denial is forwarded to the containing history permission guard', as
 test('failed read preserves the answer and a retry reads sources without submitting a model task', async () => {
   request.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(result)
   const wrapper = mount(AssistantAnswer, { props }); await flushPromises()
-  expect(wrapper.get('.answer-text').text()).toBe(answer)
+  expect(wrapper.findComponent({ name: 'MessageContent' }).props('text')).toBe(answer)
   await wrapper.get('button').trigger('click'); await flushPromises()
-  expect(wrapper.get('.answer-text').text()).toBe(head)
+  expect(wrapper.findComponent({ name: 'MessageContent' }).props('text')).toBe(head)
   expect(wrapper.find('.answer-original').exists()).toBe(true)
   expect(request.mock.calls.map(([path]) => path)).toEqual([
     '/agent-runs/run/export?format=json', '/agent-runs/run/export?format=json',

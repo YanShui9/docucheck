@@ -91,7 +91,10 @@ class AnchorProvider:
         return call(schema["function"]["name"], {"facts": facts})
 
 
-def test_reconstructed_apple_anchor_failure_is_repaired_once_then_both_batches_are_formal():
+def test_reconstructed_apple_anchor_failure_is_repaired_once_then_both_batches_are_formal(monkeypatch):
+    # This is the historical v12 anchor-repair case. v18's conservative price
+    # scope policy has its own tests and must not rewrite this protocol's gold.
+    monkeypatch.setattr("backend.app.agent.dynamic.BINDING_RULE_VERSION", "dynamic-rules-v12")
     definition, repo, frozen = mixed_sample()
     provider = AnchorProvider()
     cache = {}

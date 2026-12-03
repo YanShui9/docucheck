@@ -71,7 +71,8 @@ def test_money_cache_and_history_rebuild_same_independent_tax_metadata():
     first = run_money(sample, MaterialProvider([money_candidate(sample[1])]),
         cache_save=lambda key, fingerprint, raw: cache.update({(key, fingerprint): deepcopy(raw)}))
     assert first["status"] == "completed", first
-    assert BINDING_RULE_VERSION == "dynamic-rules-v16"
+    assert first["payload"]["rule_version"] == BINDING_RULE_VERSION
+    assert first["payload"]["facts"][0]["tax_sources"]
     assert cache and all("tax_sources" not in candidate
                          for raw in cache.values() for candidate in raw["facts"])
     provider = MaterialProvider([], failure=AssertionError("cached facts should be reused"))
@@ -153,7 +154,7 @@ def test_formal_and_cached_review_keep_unselected_price_from_other_entry(split_e
     assert result["status"] == "completed", result
     check = result["payload"]["checks"][0]
     assert (check["business_status"], check["reason_code"]) == ("待人工确认", "money_price_scope_unclear")
-    assert "多个单价" in result["answer"]
+    assert "报价适用条件尚未核实" in result["answer"]
     other = next(block for block in sample[1].blocks if block.text == "单价30元/箱")
     assert other.evidence_id in check["evidence_refs"]
     cached = run_money(sample, MaterialProvider([], failure=AssertionError("cache must be reused")),

@@ -49,7 +49,7 @@ class SearchScope:
         values = [self.project_id, self.case_id, self.snapshot_id, *self.document_ids]
         if self.supplier is not None:
             values.append(self.supplier)
-        if (not 1 <= len(self.document_ids) <= 7
+        if (not 1 <= len(self.document_ids) <= 20
                 or any(not isinstance(v, str) or not v or len(v.encode()) > 256 for v in values)):
             raise ValueError("vector_scope")
         if self.generations and ({d for d, _ in self.generations} != set(self.document_ids)

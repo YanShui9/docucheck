@@ -2,6 +2,8 @@
 import { computed, onUnmounted, ref, watch } from 'vue'
 import { accessToken } from '../auth'
 import { apiRequest, downloadRunExport } from '../api'
+import MessageContent from './chat/MessageContent.vue'
+import ErrorNotice from './ErrorNotice.vue'
 import type {
   CaseRunsResult, CheckResult, CorrectionRecord, DocumentsResult, FieldKey,
   RunFactsResult, RunSummary, RunChecksResult, AssistantResult,
@@ -14,6 +16,7 @@ const props = defineProps<{
   selectedHistoryId: string | null
   canWrite: boolean
   historyOnly?: boolean
+  autoOpenReport?: boolean
 }>()
 const emit = defineEmits<{
   openEvidence: [target: { caseId: string; snapshotId: string; evidenceId: string }]
@@ -219,6 +222,7 @@ async function loadRun(runId: string, version = viewVersion) {
     if (!active()) return
     runWorkflow.value = runDetail.workflow
     events.value = eventResult.events
+    if (props.autoOpenReport && hasDynamicReport.value) openDynamicReport()
   } catch (reason) {
     if (active()) {
       if (accessLost(reason)) invalidateAccess()
@@ -378,6 +382,7 @@ watch([() => props.caseId, snapshotId], () => {
   busy.value = false; exporting.value = false
   void loadRuns()
 }, { immediate: true })
+watch(() => props.autoOpenReport, enabled => { if (enabled && hasDynamicReport.value) openDynamicReport() })
 timer = setInterval(() => {
   if (selectedRun.value && ['queued', 'running'].includes(selectedRun.value.status) && !busy.value) {
     void loadRuns(true)
@@ -389,13 +394,13 @@ onUnmounted(() => { if (timer) clearInterval(timer); viewVersion += 1 })
 <template>
   <section class="content-card agent-card" aria-labelledby="agent-title">
     <div class="section-head">
-      <div><span class="eyebrow">02 / Agent 审查</span><h2 id="agent-title">问答与核验</h2></div>
+      <div><h2 id="agent-title">{{ historyOnly ? '核验记录' : '问答与核验' }}</h2></div>
       <span v-if="shownSnapshot" class="revision-tag">版本 {{ shownSnapshot.revision }}</span>
     </div>
     <p v-if="isHistory" class="history-notice">正在查看历史快照。此处的结果仅供追溯，不能作为当前正式结论。</p>
-    <p v-if="!caseId || !shownSnapshot?.snapshot_id" class="state-note">请选择 Case 并上传资料后开始审查。</p>
+    <p v-if="!caseId || !shownSnapshot?.snapshot_id" class="state-note">请选择采购任务并上传资料后开始核验。</p>
     <template v-else>
-      <p v-if="historyOnly" class="state-note">此处查看历史运行；发送问题与发起新审查请使用主对话。</p>
+      <p v-if="historyOnly" class="state-note">如需提问或发起新核验，请回到对话。</p>
       <div v-if="!historyOnly && !isHistory && canWrite" class="agent-compose">
         <label for="agent-question">向 Agent 提问</label>
         <textarea id="agent-question" v-model="question" class="field-control" rows="3"
@@ -409,16 +414,17 @@ onUnmounted(() => { if (timer) clearInterval(timer); viewVersion += 1 })
         </div>
         <p class="privacy-note">问题及必要的资料片段会发送到已配置模型服务，可能产生 API 费用；原件仍按 Case 权限保存。</p>
       </div>
-      <div v-if="error" class="alert" role="alert"><span>{{ error }}</span><button class="text-button" type="button" @click="error = ''">关闭</button></div>
+      <ErrorNotice v-if="error" :message="error"><button class="text-button" type="button" @click="error = ''">关闭</button></ErrorNotice>
       <div class="run-area">
         <div class="run-list">
           <div class="run-list-title"><h3>运行记录</h3><button class="text-button" type="button" @click="loadRuns(true)">刷新</button></div>
           <div v-if="loading && !runs.length" class="loading-state" role="status">正在读取运行记录…</div>
-          <p v-else-if="!runs.length" class="sidebar-hint">此快照还没有 Agent 运行记录。</p>
+          <p v-else-if="!runs.length" class="sidebar-hint">这份资料还没有核验记录。</p>
           <button v-for="run in runs" :key="run.id" type="button" class="run-item"
-                  :class="{ active: selectedRunId === run.id }" @click="selectRun(run.id)">
+                  :class="{ active: selectedRunId === run.id }" :aria-current="selectedRunId === run.id ? 'true' : undefined" @click="selectRun(run.id)">
             <strong>{{ run.question }}</strong>
             <span>{{ statusNames[run.status] ?? run.status }} · {{ run.mode === 'thorough' ? '深入' : '标准' }} · v{{ run.revision }}</span>
+            <time :datetime="run.created_at">{{ new Date(run.created_at).toLocaleString('zh-CN') }}</time>
           </button>
           <button v-if="nextRunOffset !== null" class="text-button" type="button" @click="loadRuns(true, true)">加载更早运行</button>
         </div>
@@ -428,7 +434,7 @@ onUnmounted(() => { if (timer) clearInterval(timer); viewVersion += 1 })
             <p v-if="selectedRun.status !== 'completed' || resultCurrent === false" class="state-note warning">
               {{ resultCurrent === false ? '历史快照：不作为当前正式结论。' : '本次尚未完成，结果仅供查看，不作为正式结论。' }}
             </p>
-            <p v-if="answerText" class="answer-text">{{ answerText }}</p>
+            <MessageContent v-if="answerText" :text="answerText" />
             <p v-else class="state-note">{{ ['queued', 'running'].includes(selectedRun.status) ? 'Agent 正在处理。' : !runWorkflow ? '本次答复尚未完成来源验证。' : hasDynamicReport ? '本轮按已确认的动态指标审查，请打开对应报告查看结果和来源。' : '本次没有可展示的答复。' }}</p>
             <div v-if="assistantResult?.result?.citations.length" class="evidence-links">
               <button v-for="citation in assistantResult.result.citations" :key="citation.evidence_id"
@@ -456,7 +462,7 @@ onUnmounted(() => { if (timer) clearInterval(timer); viewVersion += 1 })
         </div>
       </div>
 
-      <div v-if="legacyResult" class="matrix-section"><div class="section-head"><div><span class="eyebrow">03 / 结构化结果</span><h2>八字段核验矩阵</h2></div>
+      <div v-if="legacyResult" class="matrix-section"><div class="section-head"><div><h2>八字段核验矩阵</h2></div>
         <div v-if="selectedRun && checks?.checks.length" class="export-actions">
           <button data-test="export-json" class="button button-secondary" type="button" :disabled="exporting" @click="exportRun('json')">导出 JSON</button>
           <button data-test="export-xlsx" class="button button-secondary" type="button" :disabled="exporting" @click="exportRun('xlsx')">导出 XLSX</button>
@@ -480,7 +486,7 @@ onUnmounted(() => { if (timer) clearInterval(timer); viewVersion += 1 })
           </tr></tbody></table></div>
       </div>
 
-      <div v-if="legacyResult && selectedRun && (facts?.available || correction)" class="correction-section"><div class="section-head"><div><span class="eyebrow">04 / 人工复核</span><h2>提取事实修正</h2></div></div>
+      <div v-if="legacyResult && selectedRun && (facts?.available || correction)" class="correction-section"><div class="section-head"><div><h2>提取事实修正</h2></div></div>
         <p class="section-intro">只可修改原文支持的数值与单位。提交后会生成新快照并重新复核，原始事实与原件保留。</p>
         <div v-if="correction" class="review-card">
           <strong>复核：{{ correction.review_status === 'needs_review' ? '需人工复核' : correction.review_status === 'complete' ? '完成' : '处理中' }}</strong>

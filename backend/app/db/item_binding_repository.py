@@ -64,6 +64,8 @@ def _check_access(
         raise ItemBindingError("not_found")
     if case["deletion_requested_at"] is not None:
         raise ItemBindingError("case_deleting")
+    if actor is not None and case["archived_at"] is not None:
+        raise ItemBindingError("case_archived")
     if actor is not None and case["project_id"]:
         member = _read(
             connection,
@@ -148,7 +150,7 @@ def _repository(
     current_read: bool,
 ) -> EvidenceRepository:
     ids = sorted({entry["document_id"] for entry in entries})
-    if not 1 <= len(ids) <= 7:
+    if not 1 <= len(ids) <= 20:
         raise ItemBindingError("item_binding_capacity")
     docs = _read(
         connection,

@@ -53,6 +53,7 @@ def test_new_conversation_gets_short_original_goal_and_bound_readback(ingestion_
     observation = json.loads(next(m.content for m in provider.messages[1] if m.type == "tool"))
     assert "采购目标：先核实交货地点" in json.dumps(observation, ensure_ascii=False)
     handoff = manifest(engine, receipt)["task_handoff"]
+    assert manifest(engine, receipt)["assistant_context"]["task_history_reads"] == 1
     assert handoff["sources"][0]["conversation_id"] == old
     assert "先核实交货地点" not in json.dumps(manifest(engine, receipt), ensure_ascii=False)
     payload = client.get(f"/api/v1/agent-runs/{receipt['run_id']}/assistant-result").json()["result"]
@@ -67,8 +68,13 @@ def test_history_not_in_handoff_whitelist_cannot_be_read(ingestion_case):
     assert execute(engine, first, Decisions(("chat", {"answer": "请继续。"}))).status == "completed"
     new = conversation(client, case)
     receipt = send(client, new, "回查", "new")
-    report = execute(engine, receipt, Decisions(("read_task_history", {"message_ids": [receipt["message_id"]]})))
-    assert report.status == "partial" and report.model_calls == 1
+    provider = Decisions(("read_task_history", {"message_ids": [receipt["message_id"]], "part": "question"}),
+                         ("chat", {"answer": "请说明要回读的内容。"}))
+    report = execute(engine, receipt, provider)
+    assert report.status == "partial" and report.error_code == "history_scope" and report.model_calls == 2
+    observation = json.loads(provider.messages[1][-1].content)
+    assert observation["historical_context"] == [] and observation["error"] == "history_scope"
+    assert manifest(engine, receipt)["assistant_context"].get("task_history_reads", 0) == 0
     assert client.get(f"/api/v1/agent-runs/{receipt['run_id']}/checks").json()["checks"] == []
 
 
@@ -120,25 +126,18 @@ def test_formal_dynamic_receives_no_task_handoff(dynamic_case):
     first = send(client, old, "历史目标标记：核实数量", "old", 3)
     assert execute(engine, first, Decisions(("chat", {"answer": "请确认。"}))).status == "completed"
     test_dynamic_workflow.confirm(dynamic_case)
-    class FormalProvider(ScriptProvider):
-        def __init__(self):
-            super().__init__()
-            self.requests = []
-        def decide(self, messages, schemas, **kwargs):
-            self.requests.append((messages, schemas))
-            return super().decide(messages, schemas, **kwargs)
-        def extract(self, messages, schema, **kwargs):
-            self.requests.append((messages, [schema]))
-            return super().extract(messages, schema, **kwargs)
-    receipt = send(client, conversation(client, case), "正式审查", "formal", 3)
-    provider = FormalProvider()
-    report = execute(engine, receipt, provider)
+    current = conversation(client, case)
+    review_case = (*dynamic_case[:4], current)
+    run_id = test_dynamic_workflow.message(review_case, key="formal")
+    provider = ScriptProvider()
+    report = test_dynamic_workflow.run(review_case, run_id, provider)
     assert report.status == "completed", report
-    assert "历史目标标记" in provider.requests[0][0][0].content
-    for messages, schemas in provider.requests[1:]:
-        assert "task_handoff" not in json.dumps([m.content for m in messages], ensure_ascii=False)
-        assert "read_task_history" not in json.dumps(schemas, ensure_ascii=False)
-    assert manifest(engine, receipt)["task_handoff"]["sources"]
+    assert provider.extractions > 0
+    for _, messages, schemas in provider.calls:
+        content = json.dumps([m.content for m in messages], ensure_ascii=False)
+        assert "历史目标标记" not in content and "task_handoff" not in content
+        assert "read_task_history" not in json.dumps(schemas)
+    assert not (manifest(engine, {"run_id": run_id}) or {}).get("task_handoff")
 
 
 def test_uploaded_snapshot_changes_scope_while_old_original_remains_readable(ingestion_case):

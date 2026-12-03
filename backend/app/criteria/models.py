@@ -24,7 +24,8 @@ class Contract(BaseModel):
 
 
 class Comparison(Contract):
-    operator: Literal["eq", "gte", "lte", "gt", "lt", "between"]
+    operator: Literal["eq", "gte", "lte", "gt", "lt", "between"] = Field(
+        description="eq为恰好，gte为至少，lte为不超过；采购12台通常为eq12，不擅自变为至少12台。")
     value: Number | None = None
     lower: Number | None = None
     upper: Number | None = None
@@ -140,7 +141,7 @@ class DocumentSource(Contract):
 class ProcurementItem(Contract):
     item_id: Identifier
     name: Label
-    specification: str = Field(default="", max_length=500)
+    specification: str = Field(default="", max_length=500, description="只填写产品配置、型号或规格；采购数量、预算和交期分别作为指标，不混入规格。")
 
 
 class Criterion(Contract):

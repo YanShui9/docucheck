@@ -253,6 +253,32 @@ def test_proposal_confirmation_review_export_and_task_memory(dynamic_case):
     assert progress.status_code == 200 and progress.json()["validated_batches"] == 2
 
 
+def test_waiting_document_proposal_can_be_saved_resolved_and_confirmed(dynamic_case):
+    client, _, case_id, snapshot, _ = dynamic_case
+    run_id = message(dynamic_case, proposal=True, key="unresolved-proposal")
+    report = run(dynamic_case, run_id, ScriptProvider(decision="propose_checklist", proposal_rule="lte"))
+    assert report.status == "completed"
+    proposal = client.get(f"/api/v1/agent-runs/{run_id}/proposal").json()
+    url = f"/api/v1/cases/{case_id}/snapshots/{snapshot}/checklist"
+    saved = client.put(url, headers={"Idempotency-Key": "save-unresolved"}, json={
+        **proposal["definition"], "expected_revision": 3, "expected_checklist_revision": 0,
+        "reason": "保存原候选，随后核对比较符"})
+    assert saved.status_code == 200, saved.text
+    assert saved.json()["state"] == "needs_resolution"
+    resolved = deepcopy(proposal["definition"])
+    resolved["criteria"][0]["rule"]["operator"] = "gte"
+    edited = client.put(url, headers={"Idempotency-Key": "resolve-proposal"}, json={
+        **resolved, "expected_revision": 3, "expected_checklist_revision": saved.json()["checklist_revision"],
+        "reason": "操作者按原文核对为不低于，未取消或覆盖原候选"})
+    assert edited.status_code == 200, edited.text
+    accepted = client.post(url + "/confirm", headers={"Idempotency-Key": "confirm-resolved"}, json={
+        "criterion_ids": [c["criterion_id"] for c in resolved["criteria"]], "expected_revision": 3,
+        "expected_checklist_revision": edited.json()["checklist_revision"], "confirmed": True, "reason": "明确确认核对后的要求"})
+    assert accepted.status_code == 200 and accepted.json()["state"] == "confirmed", accepted.text
+    assert client.get(f"/api/v1/agent-runs/{run_id}").json()["status"] == "completed"
+    assert client.get(f"/api/v1/agent-runs/{run_id}/proposal").json()["definition"] == proposal["definition"]
+
+
 def test_result_tampering_and_checklist_change_cannot_promote_results(dynamic_case):
     _, definition = confirm(dynamic_case)
     client, engine, case_id, snapshot, _ = dynamic_case

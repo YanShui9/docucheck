@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import ErrorNotice from './ErrorNotice.vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { accessToken } from '../auth'
 import { apiRequest, downloadRunExport, submitDynamicFactCorrection } from '../api'
 import type {
-  AnyRunChecksResult, DynamicCorrectionAuditRecord, DynamicCorrectionRecord, DynamicFactsResult, DynamicProgressResult,
+  AnyRunChecksResult, DynamicCheckResult, DynamicCorrectionAuditRecord, DynamicCorrectionRecord, DynamicFactsResult, DynamicProgressResult,
   RunDynamicChecksResult,
 } from '../api'
 
@@ -25,6 +26,18 @@ const facts = ref<DynamicFactsResult | null>(null)
 const progress = ref<DynamicProgressResult | null>(null)
 const corrections = ref<DynamicCorrectionAuditRecord[]>([])
 const detailSupplier = ref('')
+const detailStatus = ref('')
+const attentionFilter = 'attention'
+const filtersActive = computed(() => Boolean(detailSupplier.value || detailStatus.value))
+const visibleChecks = computed(() => (checks.value?.checks ?? []).filter(item =>
+  (!detailSupplier.value || item.supplier === detailSupplier.value) &&
+  (!detailStatus.value || (detailStatus.value === attentionFilter ? needsAttention(item) : statusText(item) === detailStatus.value))))
+const metrics = computed(() => {
+  const entries = checks.value?.checks ?? []
+  const formal = entries.filter(item => item.is_formal).length
+  return { total: entries.length, formal, attention: entries.filter(needsAttention).length,
+    completion: entries.length ? formal / entries.length * 100 : 0 }
+})
 const loading = ref(true)
 const busy = ref(false)
 const exporting = ref(false)
@@ -33,6 +46,7 @@ const selectedFactKey = ref('')
 const correctedValue = ref<string | boolean>('')
 const correctedUnit = ref('')
 const correctionReason = ref('')
+const correctionForm = ref<HTMLFormElement | null>(null)
 let scope = 0
 let mounted = true
 let savedDigest = ''
@@ -55,9 +69,6 @@ const reasonNames: Record<string, string> = {
   item_model_unclear: '品目/规格对应关系待确认',
   duration_basis_mismatch: '期限口径与要求不一致',
   money_basis_mismatch: '计价口径与要求不一致',
-  money_tax_conflict: '报价中的含税与不含税说明相互冲突',
-  money_tax_scope_unclear: '税费说明与当前单价的适用关系待确认',
-  money_price_scope_unclear: '存在多个价格或单价适用范围待确认',
   unit_basis_mismatch: '单位口径与要求不一致',
 }
 const errorTexts: Record<string, string> = {
@@ -81,22 +92,38 @@ function supplierLabel(handle: string): string {
 }
 const suppliers = computed(() => [...new Set(
   (checks.value?.checks ?? []).map(item => item.supplier))])
+const shownSuppliers = computed(() => detailSupplier.value ? [detailSupplier.value] : suppliers.value)
 const itemGroups = computed(() => {
-  const groups: { itemId: string; itemName: string; criteria: string[] }[] = []
-  const index = new Map<string, { itemId: string; itemName: string; criteria: string[] }>()
-  for (const check of checks.value?.checks ?? []) {
-    let group = index.get(check.item_id)
+  type Row = { name: string; checksBySupplier: Map<string, DynamicCheckResult> }
+  const groups = new Map<string, { name: string; rows: Map<string, Row> }>()
+  for (const check of visibleChecks.value) {
+    let group = groups.get(check.item_id)
     if (!group) {
-      group = { itemId: check.item_id, itemName: check.item_name, criteria: [] }
-      index.set(check.item_id, group); groups.push(group)
+      group = { name: check.item_name, rows: new Map() }
+      groups.set(check.item_id, group)
     }
-    if (!group.criteria.includes(check.criterion_id)) group.criteria.push(check.criterion_id)
+    let row = group.rows.get(check.criterion_id)
+    if (!row) {
+      row = { name: check.criterion_name, checksBySupplier: new Map() }
+      group.rows.set(check.criterion_id, row)
+    }
+    if (!row.checksBySupplier.has(check.supplier)) row.checksBySupplier.set(check.supplier, check)
   }
-  return groups
+  return [...groups].map(([id, group]) => ({ id, name: group.name,
+    rows: [...group.rows].map(([criterionId, row]) => ({ criterionId, name: row.name,
+      cells: shownSuppliers.value.map(supplier => {
+        const check = row.checksBySupplier.get(supplier)
+        return { supplier, check, correctionKey: check && correctionKeyFor(check) }
+      }),
+    })),
+  }))
 })
-function checkFor(supplier: string, criterionId: string) {
-  return checks.value?.checks.find(item => item.supplier === supplier
-    && item.criterion_id === criterionId)
+function needsAttention(check: DynamicCheckResult) {
+  return check.business_status !== '满足' || check.processing_status !== 'complete'
+}
+function resetFilters() {
+  detailSupplier.value = ''
+  detailStatus.value = ''
 }
 function statusText(check: { processing_status: string; business_status: string | null }): string {
   return check.business_status ?? '处理未完成'
@@ -128,13 +155,43 @@ const canCorrect = computed(() => props.canWrite && !loading.value && facts.valu
   facts.value.is_current && checks.value?.is_current && checks.value.revision === props.revision &&
   ['completed', 'partial'].includes(checks.value.run_status))
 const correctionType = computed(() => selectedFact.value?.rule?.type)
-const supportedCorrection = computed(() => ['numeric', 'money', 'duration', 'enum', 'presence', 'manual']
-  .includes(correctionType.value ?? ''))
+const correctionTypes = new Set(['numeric', 'money', 'duration', 'enum', 'presence', 'manual'])
+const supportedCorrection = computed(() => correctionTypes.has(correctionType.value ?? ''))
 const hasUnit = computed(() => ['numeric', 'money', 'duration'].includes(correctionType.value ?? ''))
+const factKeysByReference = computed(() => {
+  const index = new Map<string, string[]>()
+  for (const fact of allFacts.value) {
+    if (!correctionTypes.has(fact.rule?.type ?? '') || !fact.evidence_refs.length) continue
+    const reference = JSON.stringify([fact.item_id, fact.criterion_id, fact.supplier, fact.fact_id])
+    const keys = index.get(reference) ?? []
+    keys.push(fact.key)
+    index.set(reference, keys)
+  }
+  return index
+})
+function correctionKeyFor(check: DynamicCheckResult) {
+  if (!canCorrect.value || check.business_status === '满足') return undefined
+  // A shortcut must resolve to one fact attached to this exact supplier and item.
+  const matches = new Set((check.fact_ids ?? []).flatMap(id =>
+    factKeysByReference.value.get(JSON.stringify([check.item_id, check.criterion_id, check.supplier, id])) ?? []))
+  return matches.size === 1 ? matches.values().next().value : undefined
+}
+async function jumpToCorrection(key: string) {
+  if (!canCorrect.value || busy.value || exporting.value) return
+  const ticket = scope
+  selectedFactKey.value = key
+  await nextTick()
+  if (ticket !== scope || !canCorrect.value) return
+  const form = correctionForm.value
+  if (!form) return
+  form.querySelector<HTMLElement>('[data-test="correction-value"]')?.focus({ preventScroll: true })
+  const reduceMotion = form.closest('[data-motion="off"]') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  form.scrollIntoView?.({ block: 'nearest', behavior: reduceMotion ? 'auto' : 'smooth' })
+}
 
 function clearReport() {
   checks.value = null; facts.value = null; progress.value = null; corrections.value = []
-  detailSupplier.value = ''; selectedFactKey.value = ''
+  resetFilters(); selectedFactKey.value = ''
   correctedValue.value = ''; correctedUnit.value = ''; correctionReason.value = ''
 }
 
@@ -254,6 +311,7 @@ onBeforeUnmount(() => { mounted = false; ++scope })
 
 <template>
   <section class="review-panel" aria-label="采购审查报告">
+    <div class="page-intro"><h2>逐项核验结果</h2><p>查看各供应商的结论、原因与原文依据。</p></div>
     <div class="panel-state-row">
       <span v-if="checks" class="state-pill">{{ statusNames[checks.run_status] ?? checks.run_status }}</span>
       <span v-if="checks && !checks.is_current" class="state-pill status-historical">历史结果</span>
@@ -267,7 +325,7 @@ onBeforeUnmount(() => { mounted = false; ++scope })
     <p v-if="progress && progress.planned_batches" class="state-note">
       处理批次：已核验 {{ progress.validated_batches }} / {{ progress.planned_batches }}
     </p>
-    <div v-if="error" class="chat-error" role="alert">{{ error }} <button class="text-button" @click="load()">重试读取</button></div>
+    <ErrorNotice v-if="error" :message="error"><button class="text-button" @click="load()">重试读取</button></ErrorNotice>
     <div v-if="loading" class="chat-loading" role="status">正在读取审查报告…</div>
     <template v-else-if="checks">
       <details v-if="checks.scope_exclusions?.length" class="binding-group" data-test="report-scope-exclusions">
@@ -284,6 +342,16 @@ onBeforeUnmount(() => { mounted = false; ++scope })
           <button v-if="entry.sku_anchor.evidence_refs[0] || entry.evidence_refs[0]" data-test="exclusion-source-open" class="text-button" type="button" @click="openEvidence((entry.sku_anchor.evidence_refs[0] || entry.evidence_refs[0])!)">查看排除页原件</button>
         </li></ul>
       </details>
+      <div class="page-metrics" aria-label="核验结果概览">
+        <div><span>供应商</span><strong>{{ suppliers.length }}</strong></div>
+        <button type="button" :aria-pressed="!filtersActive" @click="resetFilters"><span>核验条目</span><strong>{{ metrics.total }}</strong></button>
+        <div><span>正式结果</span><strong>{{ metrics.formal }}</strong></div>
+        <button type="button" data-test="filter-attention" :aria-pressed="detailStatus === attentionFilter"
+                @click="detailStatus = detailStatus === attentionFilter ? '' : attentionFilter"><span>待处理与确认</span><strong>{{ metrics.attention }}</strong></button>
+        <span class="metric-progress" role="progressbar" aria-label="正式结果占比" :aria-valuenow="Math.round(metrics.completion)" aria-valuemin="0" aria-valuemax="100">
+          <span :style="{ width: `${metrics.completion}%` }" />
+        </span>
+      </div>
       <div class="review-toolbar">
         <label v-if="suppliers.length > 1" class="detail-toggle">供应商明细
           <select v-model="detailSupplier" class="field-control" aria-label="选择供应商明细">
@@ -291,7 +359,15 @@ onBeforeUnmount(() => { mounted = false; ++scope })
             <option v-for="supplier in suppliers" :key="supplier" :value="supplier">{{ supplierLabel(supplier) }}</option>
           </select>
         </label>
-        <button class="button button-secondary" data-test="export-xlsx" :disabled="exporting || busy || !checks.checks.length"
+        <label class="detail-toggle">结果筛选
+          <select v-model="detailStatus" class="field-control" aria-label="筛选核验结论">
+            <option value="">全部结果</option>
+            <optgroup label="业务结论"><option v-for="status in ['满足', '不满足', '资料冲突', '证据不足', '待人工确认']" :key="status" :value="status">{{ status }}</option></optgroup>
+            <optgroup label="处理状态"><option :value="attentionFilter">待处理与确认</option><option value="处理未完成">处理未完成</option></optgroup>
+          </select>
+        </label>
+        <button v-if="filtersActive" type="button" class="text-button" data-test="reset-result-filters" @click="resetFilters">重置筛选</button>
+        <button class="button button-primary review-export" data-test="export-xlsx" :disabled="exporting || busy || !checks.checks.length"
                 @click="exportRun('xlsx')">导出 Excel</button>
         <details class="audit-menu">
           <summary>更多</summary>
@@ -299,33 +375,35 @@ onBeforeUnmount(() => { mounted = false; ++scope })
         </details>
       </div>
 
-      <div v-if="!checks.checks.length" class="empty-state compact">
-        <strong>暂无审查结果</strong><span>正式审查完成后，这里会显示各供应商的逐项结果。</span>
+      <p v-if="filtersActive" class="filter-note">筛选仅影响表格，概览与导出均包含完整报告。</p>
+      <div v-if="!visibleChecks.length" class="empty-state compact">
+        <strong>{{ checks.checks.length ? '没有匹配的核验结果' : '暂无审查结果' }}</strong><span>{{ checks.checks.length ? '可切换供应商或结论筛选，查看其他结果。' : '正式审查完成后，这里会显示各供应商的逐项结果。' }}</span>
       </div>
-      <div v-else class="matrix-scroll review-matrix">
+      <div v-else class="matrix-scroll review-matrix" role="region" aria-label="供应商核验矩阵" tabindex="0">
         <table class="matrix-table">
           <thead><tr>
             <th scope="col">指标</th>
-            <th v-for="supplier in (detailSupplier ? [detailSupplier] : suppliers)" :key="supplier" scope="col">{{ supplierLabel(supplier) }}</th>
+            <th v-for="supplier in shownSuppliers" :key="supplier" scope="col">{{ supplierLabel(supplier) }}</th>
           </tr></thead>
           <tbody>
-            <template v-for="group in itemGroups" :key="group.itemId">
-              <tr class="matrix-group"><th :colspan="(detailSupplier ? 1 : suppliers.length) + 1">{{ group.itemName }}</th></tr>
-              <tr v-for="criterionId in group.criteria" :key="criterionId">
-                <th scope="row">{{ checks!.checks.find(item => item.criterion_id === criterionId)?.criterion_name ?? criterionId }}</th>
-                <td v-for="supplier in (detailSupplier ? [detailSupplier] : suppliers)" :key="supplier">
-                  <template v-if="checkFor(supplier, criterionId)">
-                    <span class="matrix-status" :class="[statusClass(checkFor(supplier, criterionId)!),
-                      { provisional: !checkFor(supplier, criterionId)!.is_formal }]">
-                      {{ statusText(checkFor(supplier, criterionId)!) }} · {{ checkFor(supplier, criterionId)!.is_formal ? '正式' : '非正式' }}
+            <template v-for="group in itemGroups" :key="group.id">
+              <tr class="matrix-group"><th :colspan="shownSuppliers.length + 1">{{ group.name }}</th></tr>
+              <tr v-for="row in group.rows" :key="row.criterionId">
+                <th scope="row">{{ row.name }}</th>
+                <td v-for="cell in row.cells" :key="cell.supplier">
+                  <template v-if="cell.check">
+                    <span class="matrix-status status-cell" :class="[statusClass(cell.check), { provisional: !cell.check.is_formal }]">
+                      {{ statusText(cell.check) }} · {{ cell.check.is_formal ? '正式' : '非正式' }}
                     </span>
-                    <small>{{ reasonText(checkFor(supplier, criterionId)!) }}</small>
-                    <span v-if="checkFor(supplier, criterionId)!.evidence_refs.length" class="evidence-links">
-                      <button v-for="refId in checkFor(supplier, criterionId)!.evidence_refs.slice(0, 4)"
-                              :key="refId" class="text-button" @click="openEvidence(refId)">查看来源</button>
+                    <small>{{ reasonText(cell.check) }}</small>
+                    <span v-if="cell.check.evidence_refs.length || cell.correctionKey" class="evidence-links">
+                      <button v-for="refId in cell.check.evidence_refs.slice(0, 4)"
+                              :key="refId" class="text-button" type="button" @click="openEvidence(refId)">查看来源</button>
+                      <button v-if="cell.correctionKey" class="text-button" type="button" data-test="jump-to-correction"
+                              :disabled="busy || exporting" @click="jumpToCorrection(cell.correctionKey)">纠偏</button>
                     </span>
                   </template>
-                  <span v-else class="matrix-empty">尚无结果</span>
+                  <span v-else class="matrix-empty">{{ detailStatus ? '无匹配结果' : '尚无结果' }}</span>
                 </td>
               </tr>
             </template>
@@ -352,7 +430,7 @@ onBeforeUnmount(() => { mounted = false; ++scope })
             <p>理由：{{ record.reason }}</p>
           </div>
         </div>
-        <form v-if="canCorrect && allFacts.length" class="correction-form" @submit.prevent="submitCorrection">
+        <form v-if="canCorrect && allFacts.length" ref="correctionForm" class="correction-form" @submit.prevent="submitCorrection">
           <label>选择提取事实<select v-model="selectedFactKey" class="field-control" data-test="fact-select" :disabled="busy || exporting">
             <option value="">请选择</option>
             <option v-for="fact in allFacts" :key="fact.key" :value="fact.key">

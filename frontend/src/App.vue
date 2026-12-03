@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, onMounted, onUnmounted, ref } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { accessToken, identity, signOut } from './auth'
 import { apiRequest, uploadDocument } from './api'
 import type {
@@ -8,9 +8,14 @@ import type {
 } from './api'
 import type { ChecklistTarget } from './checklistCandidate'
 import CaseSidebar from './components/CaseSidebar.vue'
+import CaseActions from './components/CaseActions.vue'
+import ProcurementReview from './components/ProcurementReview.vue'
+import ErrorNotice from './components/ErrorNotice.vue'
 import DocumentsPanel from './components/DocumentsPanel.vue'
 import AgentWorkbench from './components/AgentWorkbench.vue'
 import ChatWorkspace from './components/ChatWorkspace.vue'
+import { Button } from './components/ui/button'
+import { DialogRoot, DialogOverlay, DialogContent, DialogTitle, DialogDescription } from 'reka-ui'
 const EvidencePanel = defineAsyncComponent(() => import('./components/EvidencePanel.vue'))
 const ChecklistPanel = defineAsyncComponent(() => import('./components/ChecklistPanel.vue'))
 const ReviewPanel = defineAsyncComponent(() => import('./components/ReviewPanel.vue'))
@@ -20,6 +25,7 @@ const projects = ref<Project[]>([])
 const cases = ref<CaseRecord[]>([])
 const selectedProjectId = ref<string | null>(null)
 const selectedCaseId = ref<string | null>(null)
+const handlingOpen = ref(false)
 const documents = ref<DocumentsResult | null>(null)
 const snapshots = ref<SnapshotRecord[]>([])
 const nextSnapshotBefore = ref<number | null>(null)
@@ -31,12 +37,52 @@ const historyError = ref('')
 const busy = ref(false)
 const loading = ref(true)
 const error = ref('')
-const activeTab = ref<'documents' | 'agent'>('documents')
-const panel = ref<'documents' | 'agent' | 'checklist' | 'review' | null>(null)
-const sidebarOpen = ref(window.innerWidth > 760)
+const page = ref<'checklist' | 'results' | 'history' | null>(null)
+const panel = ref<'documents' | 'review' | null>(null)
+const documentsVisited = ref(false)
+const checklistVisited = ref(false)
+const historyVisited = ref(false)
+const autoOpenReview = ref(false)
+const activeTab = computed(() => page.value ?? (panel.value === 'review' ? 'results' : panel.value ?? 'chat'))
+const runsPage = computed(() => page.value === 'results' || page.value === 'history')
+const runHistoryId = computed(() => page.value === 'results' ? null : selectedHistoryId.value)
+const mobileBreakpoint = 760
+const isMobile = ref(window.innerWidth <= mobileBreakpoint)
+const sidebarOpen = ref(!isMobile.value)
+const sidebarToggle = ref<HTMLButtonElement | null>(null)
+const headerTabs = ref<HTMLElement | null>(null)
+const workspaceViews = ref<HTMLElement | null>(null)
+const tabGeometry = shallowRef<Record<string, { left: number; width: number }>>({})
+const currentTabGeometry = computed(() => tabGeometry.value[`tab-${activeTab.value}`])
+const topbarScrolled = ref(false)
+const scrolledPanes = new WeakMap<HTMLElement, boolean>()
+const workspaceScroller = '.chat-scroll, .work-page-body'
+let tabsObserver: ResizeObserver | undefined
+const motionEnabled = ref(true)
 const taskTitles = ref<Record<string, string>>({})
 const evidenceTarget = ref<{ caseId: string; snapshotId: string; evidenceId: string } | null>(null)
-const evidenceWidth = ref(390)
+const documentTarget = ref<{ caseId: string; snapshotId: string; documentId: string } | null>(null)
+const originalOpen = computed(() => Boolean(evidenceTarget.value || documentTarget.value))
+let evidenceReturnFocus: HTMLElement | null = null
+let reportReturnFocus: HTMLElement | null = null
+function openEvidence(target: { caseId: string; snapshotId: string; evidenceId: string }) {
+  evidenceReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  documentTarget.value = null
+  evidenceTarget.value = target
+}
+function openDocument(target: { caseId: string; snapshotId: string; documentId: string }) {
+  if (!originalOpen.value) evidenceReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  evidenceTarget.value = null
+  documentTarget.value = target
+}
+function closeEvidence() {
+  evidenceTarget.value = null
+  documentTarget.value = null
+  void nextTick(() => evidenceReturnFocus?.focus())
+}
+function focusEvidence() {
+  document.querySelector<HTMLElement>('[aria-label="关闭证据面板"]')?.focus()
+}
 const checklistTarget = ref<ChecklistTarget | null>(null)
 const checklistChanges = ref<Record<string, number>>({})
 const bindingChanges = ref<Record<string, number>>({})
@@ -48,6 +94,7 @@ let selectionVersion = 0
 let historyRequestVersion = 0
 let historyController: AbortController | null = null
 let preparingCase: Promise<string | null> | null = null
+let resizeOrigin: { x: number; width: number } | null = null
 
 const checklistSnapshotId = computed(() =>
   checklistTarget.value?.snapshotId ?? documents.value?.snapshot_id ?? snapshots.value[0]?.id ?? null)
@@ -56,16 +103,70 @@ const supplierNames = computed(() => Object.fromEntries(
     .filter((item): item is DocumentRecord & { supplier_handle: string; supplier_name: string } =>
       Boolean(item.supplier_handle && item.supplier_name))
     .map(item => [item.supplier_handle, item.supplier_name])))
-const panelTitles: Record<string, string> = {
-  documents: '采购资料', agent: '历史核验', checklist: '审查要求', review: '审查报告',
+function closeMenus(event: MouseEvent) {
+  document.querySelectorAll<HTMLDetailsElement>('.account-menu[open], .audit-menu[open]').forEach(menu => {
+    if (event.target instanceof Node && !menu.contains(event.target)) menu.open = false
+  })
+}
+function closeSidebar() {
+  sidebarOpen.value = false
+  sidebarToggle.value?.focus({ preventScroll: true })
+}
+function chooseSidebarCase(caseId: string) {
+  if (isMobile.value && sidebarOpen.value) closeSidebar()
+  if (caseId !== selectedCaseId.value) void selectCase(caseId)
+}
+function updateViewport() {
+  const nextMobile = window.innerWidth <= mobileBreakpoint
+  if (nextMobile && !isMobile.value) {
+    if (document.activeElement?.closest('.task-sidebar')) closeSidebar()
+    else sidebarOpen.value = false
+  }
+  isMobile.value = nextMobile
+}
+function observeTabs() {
+  const nav = headerTabs.value
+  if (!nav || typeof ResizeObserver === 'undefined') return
+  const tabs = [...nav.querySelectorAll<HTMLButtonElement>('button[data-test]')]
+  // Measure after layout. Changing tabs only reads these cached positions.
+  tabsObserver = new ResizeObserver(() => {
+    const origin = nav.getBoundingClientRect().left + nav.clientLeft - nav.scrollLeft
+    tabGeometry.value = Object.fromEntries(tabs.map(tab => {
+      const rect = tab.getBoundingClientRect()
+      return [tab.dataset.test!, { left: rect.left - origin, width: rect.width }]
+    }))
+  })
+  tabsObserver.observe(nav, { box: 'border-box' })
+  tabs.forEach(tab => tabsObserver?.observe(tab, { box: 'border-box' }))
+}
+function workspaceScrolled(event: Event) {
+  const scroller = event.target
+  if (!(scroller instanceof HTMLElement) || !scroller.matches(workspaceScroller)) return
+  const scrolled = scroller.scrollTop > 6
+  scrolledPanes.set(scroller, scrolled)
+  if (scroller.closest('.workspace-pane:not([inert])')) topbarScrolled.value = scrolled
+}
+watch([page, panel], () => {
+  const pane = workspaceViews.value?.querySelector('.workspace-pane:not([inert])')
+  const scroller = pane?.querySelector<HTMLElement>(workspaceScroller)
+  topbarScrolled.value = scroller ? (scrolledPanes.get(scroller) ?? false) : false
+}, { flush: 'post' })
+function workspaceKeydown(event: KeyboardEvent) {
+  if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('dialog[open], [role="dialog"]')) return
+  const menu = document.querySelector<HTMLDetailsElement>('.account-menu[open], .audit-menu[open]')
+  if (menu) { menu.open = false; menu.querySelector('summary')?.focus(); event.preventDefault(); return }
+  if (event.target instanceof HTMLElement && event.target.closest('input, textarea, select, [contenteditable="true"]')) return
+  if (evidenceTarget.value) closeEvidence()
+  else if (sidebarOpen.value && isMobile.value) closeSidebar()
 }
 
 function newTask() {
   ++selectionVersion
   cancelHistoryLoad()
+  documentsVisited.value = false; checklistVisited.value = false; historyVisited.value = false
   selectedCaseId.value = null; documents.value = null; snapshots.value = []
   nextSnapshotBefore.value = null; selectedHistoryId.value = null; historyDocuments.value = null
-  evidenceTarget.value = null; panel.value = null; error.value = ''
+  evidenceTarget.value = null; panel.value = null; page.value = null; error.value = ''
   checklistTarget.value = null; reviewTarget.value = null
 }
 
@@ -91,20 +192,60 @@ async function prepareCase(): Promise<string | null> {
 
 async function openDocuments() {
   if (!selectedCaseId.value && !await prepareCase()) return
-  panel.value = 'documents'; activeTab.value = 'documents'; evidenceTarget.value = null
+  page.value = null
+  panel.value = 'documents'; evidenceTarget.value = null
+  documentsVisited.value = true
+}
+
+function openChat() {
+  page.value = null; panel.value = null; evidenceTarget.value = null
+}
+function openResults() {
+  if (!selectedCaseId.value || (page.value === 'results' && panel.value === 'review')) return
+  autoOpenReview.value = true
+  panel.value = null
+  page.value = 'results'
+  historyVisited.value = true
+  evidenceTarget.value = null
 }
 
 function openChecklistPanel() {
   if (!selectedCaseId.value || !checklistSnapshotId.value) return
-  checklistTarget.value = null
-  panel.value = 'checklist'; evidenceTarget.value = null
+  if (!checklistVisited.value || checklistTarget.value?.readOnly) checklistTarget.value = null
+  checklistVisited.value = true
+  panel.value = null
+  page.value = 'checklist'
+  evidenceTarget.value = null
 }
 
 function openChecklistFromChat(target: ChecklistTarget) {
   if (target.caseId !== selectedCaseId.value) return
   checklistTarget.value = target
-  panel.value = 'checklist'; evidenceTarget.value = null
+  checklistVisited.value = true
+  panel.value = null
+  page.value = 'checklist'
+  evidenceTarget.value = null
 }
+
+function openHistory() {
+  if (!selectedCaseId.value) return
+  autoOpenReview.value = false
+  panel.value = null
+  page.value = 'history'
+  historyVisited.value = true
+  evidenceTarget.value = null
+}
+
+function closePage() {
+  page.value = null
+}
+
+function closeReport() {
+  autoOpenReview.value = false
+  panel.value = null
+  void nextTick(() => reportReturnFocus?.focus())
+}
+
 function checklistChanged(target: { caseId: string; snapshotId: string }) {
   if (target.caseId !== selectedCaseId.value) return
   checklistChanges.value = { ...checklistChanges.value,
@@ -118,6 +259,9 @@ function bindingsChanged(target: { caseId: string; snapshotId: string }) {
 
 function openReviewFromChat(target: { caseId: string; snapshotId: string; runId: string }) {
   if (target.caseId !== selectedCaseId.value) return
+  reportReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  // A report opened while editing the checklist returns to the chat; history keeps its page behind the panel.
+  if (page.value === 'checklist') page.value = null
   reviewTarget.value = target
   panel.value = 'review'; evidenceTarget.value = null
 }
@@ -145,8 +289,9 @@ const selectedCase = computed(() => cases.value.find(
 const selectedProject = computed(() => projects.value.find(
   item => item.id === selectedProjectId.value,
 ) ?? null)
-const canWrite = computed(() => selectedProject.value?.role === 'owner' ||
+const projectCanWrite = computed(() => selectedProject.value?.role === 'owner' ||
   selectedProject.value?.role === 'editor')
+const canWrite = computed(() => projectCanWrite.value && !selectedCase.value?.archived_at)
 const displayName = computed(() => String(
   identity.tokenParsed?.preferred_username || identity.tokenParsed?.name || '已登录用户',
 ))
@@ -161,6 +306,7 @@ function friendlyError(reason: unknown): string {
     invalid_file: '无法读取该文件，请确认是有效的 PDF 或 XLSX。',
     unsupported_file: '仅支持 PDF 和 XLSX。',
     session_expired: '登录已过期，请重新登录。',
+    case_archived: '任务已归档，请重新开启后继续处理。',
   } as Record<string, string>)[code] ?? `操作未完成（${code}）。`
 }
 
@@ -181,6 +327,8 @@ async function loadProjects() {
     loadingOlder.value = false
     selectedHistoryId.value = null
     historyDocuments.value = null
+    page.value = null
+    panel.value = null
   }
 }
 
@@ -199,6 +347,7 @@ async function selectProject(projectId: string) {
   error.value = ''
   evidenceTarget.value = null
   panel.value = null
+  page.value = null
   checklistTarget.value = null; reviewTarget.value = null
   try {
     const response = await apiRequest<{ cases: CaseRecord[] }>(
@@ -212,9 +361,36 @@ async function selectProject(projectId: string) {
   }
 }
 
+async function openHandling() {
+  autoOpenReview.value = false; handlingOpen.value = false
+  await selectHistory(null)
+  openHistory()
+  await nextTick(); handlingOpen.value = true
+}
+async function refreshCaseState() {
+  const id = selectedCaseId.value, project = selectedProjectId.value
+  if (!id || !project) return
+  const response = await apiRequest<{ cases: CaseRecord[] }>(`/projects/${project}/cases`, accessToken)
+  if (project === selectedProjectId.value) cases.value = response.cases
+}
+function taskDeleted(caseId: string) {
+  cases.value = cases.value.filter(item => item.id !== caseId)
+  if (selectedCaseId.value === caseId) newTask()
+}
+
 async function selectCase(caseId: string) {
   const version = ++selectionVersion
+  const switchingCase = selectedCaseId.value !== caseId
+  handlingOpen.value = false
   cancelHistoryLoad()
+  if (switchingCase) {
+    documentsVisited.value = panel.value === 'documents'; checklistVisited.value = false; historyVisited.value = false
+    page.value = null
+    // The documents panel follows the new Case; a report belongs to the old one and must close.
+    if (panel.value === 'review') {
+      panel.value = null
+    }
+  }
   selectedCaseId.value = caseId
   documents.value = null
   snapshots.value = []
@@ -249,8 +425,9 @@ async function refreshAfterCorrection(target: { caseId: string; fromSnapshotId: 
   await selectCase(caseId)
   if (selectedCaseId.value !== caseId || version !== selectionVersion) return
   await selectHistory(fromSnapshotId)
-  activeTab.value = 'agent'
-  panel.value = 'agent'
+  panel.value = null
+  page.value = 'history'
+  evidenceTarget.value = null
 }
 
 function cancelHistoryLoad() {
@@ -354,7 +531,7 @@ async function createProject(name: string) {
 async function createCase() {
   const projectId = selectedProjectId.value
   const version = selectionVersion
-  if (!projectId || !canWrite.value || busy.value) return
+  if (!projectId || !projectCanWrite.value || busy.value) return
   busy.value = true
   error.value = ''
   try {
@@ -382,6 +559,8 @@ async function handleUpload(payload: {
   supplierHandle: string
   supplierName: string
   modelName: string
+  uploadMode: 'append' | 'replace'
+  replaceDocumentId: string
 }) {
   const caseId = selectedCaseId.value
   const projectId = selectedProjectId.value
@@ -394,7 +573,7 @@ async function handleUpload(payload: {
     await uploadDocument(caseId, payload.file, payload.role,
                          payload.supplierHandle, payload.supplierName,
                          revision, accessToken,
-                         payload.modelName)
+                         payload.modelName, { mode: payload.uploadMode, documentId: payload.replaceDocumentId || undefined })
     if (version !== selectionVersion) return
     const response = await apiRequest<{ cases: CaseRecord[] }>(
       `/projects/${projectId}/cases`, accessToken,
@@ -433,6 +612,8 @@ async function refreshDocuments(force = false) {
 }
 
 onMounted(async () => {
+  window.addEventListener('resize', updateViewport)
+  observeTabs()
   try {
     await loadProjects()
   } catch (reason) {
@@ -443,73 +624,124 @@ onMounted(async () => {
   refreshTimer = setInterval(() => { void refreshDocuments() }, 4000)
 })
 
-onUnmounted(() => { cancelHistoryLoad(); if (refreshTimer) clearInterval(refreshTimer) })
+onUnmounted(() => {
+  window.removeEventListener('resize', updateViewport)
+  tabsObserver?.disconnect()
+  cancelHistoryLoad()
+  if (refreshTimer) clearInterval(refreshTimer)
+})
 </script>
 
 <template>
-  <div class="chat-app" :class="{ 'sidebar-collapsed': !sidebarOpen, 'work-panel-open': panel || evidenceTarget }">
-    <div v-if="sidebarOpen" class="sidebar-scrim" @click="sidebarOpen = false" />
-    <CaseSidebar v-if="sidebarOpen" :projects="projects" :cases="cases" :task-titles="taskTitles"
+  <div class="chat-app" :data-motion="motionEnabled ? 'on' : 'off'" :class="{ 'sidebar-collapsed': !sidebarOpen }" @click="closeMenus" @keydown="workspaceKeydown">
+    <div v-if="sidebarOpen" class="sidebar-scrim" @click="closeSidebar" />
+    <CaseSidebar :inert="!sidebarOpen || undefined" :compact="isMobile" :projects="projects" :cases="cases" :task-titles="taskTitles"
                  :selected-project-id="selectedProjectId" :selected-case-id="selectedCaseId"
-                 :can-write="canWrite" :busy="busy || loading"
-                 @select-project="selectProject" @select-case="selectCase"
-                 @create-project="createProject" @create-case="createCase" @new-task="newTask" @close="sidebarOpen = false" />
+                 :can-write="projectCanWrite" :busy="busy || loading" :error="error"
+                 @select-project="selectProject" @select-case="chooseSidebarCase"
+                 @create-project="createProject" @create-case="createCase" @new-task="newTask" @close="closeSidebar" />
     <main class="chat-main">
-      <header class="chat-topbar">
-        <button class="icon-button" aria-label="切换采购任务侧栏" :aria-expanded="sidebarOpen" @click="sidebarOpen = !sidebarOpen">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
-        </button>
-        <div class="chat-page-title"><strong>{{ selectedCase ? taskTitles[selectedCase.id] ?? '采购任务' : '新采购任务' }}</strong><span>{{ selectedProject?.name ?? '创建一个工作区，开始采购对话' }}</span></div>
-        <nav class="chat-header-tools" aria-label="采购工作面板">
-          <button class="text-button" :disabled="!selectedProjectId || busy" :aria-pressed="panel === 'documents'" @click="openDocuments">资料<span v-if="documents?.documents.length" class="file-count">{{ documents.documents.length }}</span></button>
-          <button class="text-button" :disabled="!selectedCaseId || !checklistSnapshotId" :aria-pressed="panel === 'checklist'" @click="openChecklistPanel">审查清单</button>
-          <button class="text-button" :disabled="!selectedCaseId" :aria-pressed="panel === 'agent'" @click="panel = panel === 'agent' ? null : 'agent'; activeTab = 'agent'; evidenceTarget = null">历史核验</button>
-        </nav>
-        <details class="account-menu"><summary :aria-label="`${displayName}的账号菜单`">{{ displayName.slice(0, 1).toUpperCase() }}</summary><div><strong>{{ displayName }}</strong><button class="text-button" @click="memoryOpen = true">记忆偏好</button><button class="text-button" @click="signOut">退出登录</button></div></details>
-      </header>
-      <div v-if="error" class="alert" role="alert"><span>{{ error }}</span><button class="text-button" @click="error = ''">关闭</button></div>
-      <div v-if="loading" class="loading-state" role="status">正在读取工作区…</div>
-      <ChatWorkspace v-else :case-id="selectedCaseId" :scope-key="selectedProjectId ?? ''" :revision="documents?.revision ?? selectedCase?.revision ?? 0" :pending-report-corrections="pendingReportCorrections"
-                     :checklist-changes="checklistChanges" :binding-changes="bindingChanges"
-                     :can-write="canWrite" :busy="busy" :prepare-case="prepareCase"
-                     @upload="openDocuments" @title="taskTitles[$event.caseId] = $event.title"
-                     @open-evidence="evidenceTarget = $event; panel = null"
-                     @open-checklist="openChecklistFromChat" @open-review="openReviewFromChat" />
-    </main>
-    <aside v-if="panel && !evidenceTarget" class="chat-work-panel" :class="{ 'legacy-panel': panel === 'agent' }" aria-label="采购工作面板">
-      <header class="work-panel-heading"><h2>{{ panelTitles[panel] ?? '采购工作面板' }}</h2><button class="icon-button" aria-label="关闭工作面板" @click="panel = null">×</button></header>
-      <div class="work-panel-content">
-        <DocumentsPanel v-if="panel === 'documents'" :selected-case="selectedCase" :documents="documents"
-                        :snapshots="snapshots" :next-snapshot-before="nextSnapshotBefore" :loading-older="loadingOlder"
-                        :selected-history-id="selectedHistoryId" :history-documents="historyDocuments" :can-write="canWrite" :busy="busy"
-                        :history-loading="historyLoading" :history-error="historyError"
-                        :refresh-key="checklistChanges[documents?.snapshot_id ?? ''] ?? 0"
-                        :binding-refresh-key="bindingChanges[documents?.snapshot_id ?? ''] ?? 0" :notify-bindings-confirmed="bindingsChanged"
-                        @upload="handleUpload" @select-history="selectHistory" @load-older-snapshots="loadOlderSnapshots" @refresh-documents="refreshDocuments(true)" />
-        <ChecklistPanel v-else-if="panel === 'checklist' && checklistSnapshotId"
-                        :case-id="selectedCaseId!" :snapshot-id="checklistSnapshotId"
-                        :revision="documents?.revision ?? 0" :can-write="canWrite && !busy"
-                        :candidate="checklistTarget?.candidate ?? null"
-                        :candidate-read-only="checklistTarget?.readOnly ?? false"
-                        @saved="checklistChanged" @confirmed="checklistChanged"
-                        @open-evidence="evidenceTarget = $event; panel = null" />
-        <ReviewPanel v-else-if="panel === 'review' && reviewTarget"
-                     :case-id="reviewTarget.caseId" :run-id="reviewTarget.runId" :snapshot-id="reviewTarget.snapshotId"
-                     :revision="documents?.revision ?? 0" :can-write="canWrite && !busy" :supplier-names="supplierNames"
-                     @open-evidence="evidenceTarget = $event; panel = null" @correction-submitted="trackReportCorrection" />
-        <template v-else-if="panel === 'agent'">
-          <label v-if="snapshots.length" class="workspace-history">查看资料版本<select class="field-control" :value="selectedHistoryId ?? ''" @change="selectHistory(($event.target as HTMLSelectElement).value || null)"><option value="">当前版本 {{ documents?.revision ?? 0 }}</option><option v-for="snapshot in snapshots.filter(item => item.revision !== documents?.revision)" :key="snapshot.id" :value="snapshot.id">历史版本 {{ snapshot.revision }}</option></select></label>
-          <div v-if="selectedHistoryId && historyLoading" class="loading-state" role="status">正在读取历史资料…</div>
-          <div v-else-if="selectedHistoryId && historyError" class="alert" role="alert">
-            <span>{{ historyError }}</span>
+      <div v-if="error" class="alert chat-global-alert" role="alert"><span>{{ error }}</span><button class="text-button" @click="error = ''">关闭</button></div>
+        <header class="chat-topbar" :class="{ 'is-scrolled': topbarScrolled }">
+          <div class="topbar-start">
+            <button ref="sidebarToggle" class="icon-button" aria-label="切换采购任务侧栏" :aria-expanded="sidebarOpen" @click="sidebarOpen = !sidebarOpen">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+            </button>
+            <div class="chat-page-title"><strong>{{ selectedCase ? taskTitles[selectedCase.id] ?? '采购任务' : '新采购任务' }}</strong><span>{{ selectedProject?.name ?? '创建一个工作区，开始采购对话' }}</span></div>
+          </div>
+          <nav ref="headerTabs" class="chat-header-tools" :class="{ 'has-tab-indicator': currentTabGeometry }" aria-label="采购工作区">
+            <span v-if="currentTabGeometry" class="tab-indicator" aria-hidden="true"
+                  :style="{ width: `${currentTabGeometry.width}px`, transform: `translateX(${currentTabGeometry.left}px)` }" />
+            <Button variant="ghost" class="text-button" data-test="tab-chat" :aria-current="activeTab === 'chat' ? 'page' : undefined" @click="openChat">对话</Button>
+            <Button variant="ghost" class="text-button" data-test="tab-documents" :disabled="!selectedProjectId || busy" :aria-current="activeTab === 'documents' ? 'page' : undefined" @click="openDocuments">资料<span v-if="documents?.documents.length" class="file-count">{{ documents.documents.length }}</span></Button>
+            <Button variant="ghost" class="text-button" data-test="tab-checklist" :disabled="!selectedCaseId || !checklistSnapshotId" :aria-current="activeTab === 'checklist' ? 'page' : undefined" @click="openChecklistPanel">审查清单</Button>
+            <Button variant="ghost" class="text-button" data-test="tab-results" :disabled="!selectedCaseId" :aria-current="activeTab === 'results' ? 'page' : undefined" @click="openResults">核验结果</Button>
+            <Button variant="ghost" class="text-button" data-test="tab-history" :disabled="!selectedCaseId" :aria-current="activeTab === 'history' ? 'page' : undefined" @click="openHistory">历史核验</Button>
+          </nav>
+          <details class="account-menu"><summary :aria-label="`${displayName}的账号菜单`">{{ displayName.slice(0, 1).toUpperCase() }}</summary><div><strong>{{ displayName }}</strong><label class="motion-toggle" title="系统减少动效设置优先；本页有效"><input v-model="motionEnabled" type="checkbox" />柔和动效</label><button class="text-button" @click="memoryOpen = true">记忆偏好</button><button class="text-button" @click="signOut">退出登录</button></div></details>
+        </header>
+      <CaseActions v-if="selectedCase" :task="selectedCase" :revision="documents?.revision ?? selectedCase.revision" :can-write="projectCanWrite" :can-delete="selectedProject?.role === 'owner'" :busy="busy || loading"
+                   @handling="openHandling" @changed="refreshCaseState" @deleted="taskDeleted" />
+      <div ref="workspaceViews" class="workspace-views" @scroll.capture.passive="workspaceScrolled">
+      <div v-show="!page && !panel" class="chat-view workspace-pane" :inert="Boolean(page || panel) || undefined">
+
+        <div v-if="loading" class="loading-state" role="status">正在读取工作区…</div>
+        <ChatWorkspace v-else :case-id="selectedCaseId" :scope-key="selectedProjectId ?? ''" :revision="documents?.revision ?? selectedCase?.revision ?? 0" :pending-report-corrections="pendingReportCorrections"
+                       :checklist-changes="checklistChanges" :binding-changes="bindingChanges"
+                       :can-write="canWrite" :busy="busy" :prepare-case="prepareCase"
+                       @upload="openDocuments" @title="taskTitles[$event.caseId] = $event.title"
+                       @open-evidence="openEvidence"
+                       @manage-checklist="openChecklistPanel"
+                       @open-checklist="openChecklistFromChat" @open-review="openReviewFromChat" />
+      </div>
+      <section v-if="documentsVisited" v-show="panel === 'documents' && !page" :inert="(panel !== 'documents' || Boolean(page)) || undefined" class="work-page workspace-pane" aria-label="采购资料页面">
+        <div class="work-page-body"><div class="work-page-inner documents-inner">
+          <DocumentsPanel :selected-case="selectedCase" :documents="documents"
+                          :snapshots="snapshots" :next-snapshot-before="nextSnapshotBefore" :loading-older="loadingOlder"
+                          :selected-history-id="selectedHistoryId" :history-documents="historyDocuments" :can-write="canWrite" :busy="busy"
+                          :history-loading="historyLoading" :history-error="historyError"
+                          :refresh-key="checklistChanges[documents?.snapshot_id ?? ''] ?? 0"
+                          :binding-refresh-key="bindingChanges[documents?.snapshot_id ?? ''] ?? 0" :notify-bindings-confirmed="bindingsChanged"
+                          @upload="handleUpload" @open-document="openDocument" @select-history="selectHistory" @load-older-snapshots="loadOlderSnapshots" @refresh-documents="refreshDocuments(true)" />
+        </div></div>
+      </section>
+      <section v-if="checklistVisited" v-show="page === 'checklist' && panel !== 'review'" :inert="(page !== 'checklist' || panel === 'review') || undefined" class="work-page workspace-pane" aria-label="审查清单">
+        <header class="work-page-top">
+          <button type="button" class="work-page-back" aria-label="返回对话" @click="closePage">← 返回对话</button>
+          <div class="work-page-heading"><h1>审查清单</h1><span>本次采购需要核对的要求</span></div>
+        </header>
+        <div class="work-page-body"><div class="work-page-inner">
+          <ChecklistPanel v-if="checklistSnapshotId" :key="(selectedCaseId ?? '') + ':' + checklistSnapshotId"
+                          :case-id="selectedCaseId!" :snapshot-id="checklistSnapshotId"
+                          :revision="documents?.revision ?? 0" :can-write="canWrite && !busy"
+                          :candidate="checklistTarget?.candidate ?? null" :candidate-read-only="checklistTarget?.readOnly ?? false"
+                          @saved="checklistChanged" @confirmed="checklistChanged" @open-evidence="openEvidence" />
+          <p v-else class="state-note">请先上传资料，再编辑审查清单。</p>
+        </div></div>
+      </section>
+      <section v-if="historyVisited" v-show="runsPage && panel !== 'review'" :inert="(!runsPage || panel === 'review') || undefined" class="work-page workspace-pane" :aria-label="page === 'results' ? '核验结果' : '历史核验'">
+        <header class="work-page-top">
+          <button type="button" class="work-page-back" aria-label="返回对话" @click="closePage">← 返回对话</button>
+          <div class="work-page-heading"><h1>{{ page === 'results' ? '核验结果' : '历史核验' }}</h1><span>{{ page === 'results' ? '当前资料版本的核验与处理记录' : '按资料版本回看分析与核验记录' }}</span></div>
+        </header>
+        <div class="work-page-body"><div class="work-page-inner history-inner">
+          <ProcurementReview v-if="selectedCaseId && !runHistoryId" :key="selectedCaseId" :case-id="selectedCaseId" :revision="documents?.revision ?? selectedCase?.revision ?? 0"
+                             :documents="documents" :can-write="canWrite" :open="handlingOpen" :refresh-key="checklistChanges[documents?.snapshot_id ?? ''] ?? 0" @open-evidence="openEvidence" />
+          <label v-if="page === 'history' && snapshots.length" class="workspace-history">查看资料版本<select class="field-control" :value="selectedHistoryId ?? ''" @change="selectHistory(($event.target as HTMLSelectElement).value || null)"><option value="">当前版本 {{ documents?.revision ?? 0 }}</option><option v-for="snapshot in snapshots.filter(item => item.revision !== documents?.revision)" :key="snapshot.id" :value="snapshot.id">历史版本 {{ snapshot.revision }}</option></select></label>
+          <div v-if="runHistoryId && historyLoading" class="loading-state" role="status">正在读取历史资料…</div>
+          <ErrorNotice v-else-if="runHistoryId && historyError" :message="historyError">
             <button class="text-button" type="button" :disabled="busy" @click="refreshDocuments(true)">重试</button>
             <button class="text-button" type="button" @click="selectHistory(null)">返回当前版本</button>
-          </div>
-          <AgentWorkbench v-else :case-id="selectedCaseId" :documents="documents" :history-documents="historyDocuments" :selected-history-id="selectedHistoryId" :can-write="canWrite" history-only @open-evidence="evidenceTarget = $event; panel = null" @open-review="openReviewFromChat" @changed="refreshAfterCorrection" />
-        </template>
+          </ErrorNotice>
+          <AgentWorkbench v-else :case-id="selectedCaseId" :documents="documents" :history-documents="historyDocuments" :selected-history-id="runHistoryId" :can-write="canWrite" history-only
+                          :auto-open-report="autoOpenReview && page === 'results' && panel !== 'review'"
+                          @open-evidence="openEvidence" @open-review="openReviewFromChat" @changed="refreshAfterCorrection" />
+        </div></div>
+      </section>
+      <section v-if="reviewTarget" v-show="panel === 'review'" :inert="(panel !== 'review') || undefined" class="work-page report-page workspace-pane" aria-label="核验结果页面">
+        <header class="work-page-top">
+          <button type="button" class="work-page-back" aria-label="关闭审查报告" @click="closeReport(); evidenceTarget = null">
+            <span aria-hidden="true">←</span> {{ page === 'history' ? '返回历史核验' : page === 'results' ? '返回核验结果' : '返回对话' }}
+          </button>
+          <div class="work-page-heading"><h1>审查报告</h1><span>逐项核对结果与原文依据</span></div>
+        </header>
+        <div class="work-page-body"><div class="work-page-inner report-inner">
+          <ReviewPanel :case-id="reviewTarget.caseId" :run-id="reviewTarget.runId" :snapshot-id="reviewTarget.snapshotId"
+                       :revision="documents?.revision ?? 0" :can-write="canWrite && !busy" :supplier-names="supplierNames"
+                       @open-evidence="openEvidence" @correction-submitted="trackReportCorrection" />
+        </div></div>
+      </section>
       </div>
-    </aside>
-    <EvidencePanel v-if="evidenceTarget" :target="evidenceTarget" :width="evidenceWidth" @close="evidenceTarget = null" @resize="evidenceWidth = $event" />
+    </main>
+
+    <DialogRoot :open="originalOpen" @update:open="!$event && closeEvidence()">
+      <DialogOverlay class="original-overlay" />
+      <DialogContent class="original-modal evidence-modal-panel" @close-auto-focus.prevent>
+        <DialogTitle class="sr-only">{{ evidenceTarget ? '查看引用原文' : '查看文件' }}</DialogTitle>
+        <DialogDescription class="sr-only">在这里阅读已上传的原始文件，或下载到本地查看。</DialogDescription>
+        <EvidencePanel v-if="originalOpen" :target="evidenceTarget" :document-target="documentTarget" :width="960" @close="closeEvidence" @settled="focusEvidence" @open-document="openDocument" />
+      </DialogContent>
+    </DialogRoot>
     <MemorySettings v-if="memoryOpen" @close="memoryOpen = false" />
   </div>
 </template>

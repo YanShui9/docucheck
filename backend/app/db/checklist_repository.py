@@ -67,6 +67,8 @@ def _scope(
         raise ChecklistError("not_found")
     if case["deletion_requested_at"] is not None:
         raise ChecklistError("case_deleting")
+    if actor is not None and case["archived_at"] is not None:
+        raise ChecklistError("case_archived")
     if actor is not None and case["project_id"] is not None:
         role = connection.scalar(
             select(project_members.c.role)

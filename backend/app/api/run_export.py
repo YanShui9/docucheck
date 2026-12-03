@@ -187,15 +187,20 @@ def render_xlsx(payload: dict) -> bytes:
         for row, (label, value) in enumerate(metadata, 1):
             _text(sheet, row, 1, label)
             _text(sheet, row, 2, value)
+        has_source_name = any(entry.get("source_name") for entry in version["payload"]["entries"])
         for row, entry in enumerate(version["payload"]["entries"], 8):
             values = (entry["document_id"], entry["item_id"], entry["identifier_class"],
                       entry.get("supplier_sku"), json.dumps(entry["selector"], ensure_ascii=False),
                       "\n".join(entry["anchor"]["evidence_refs"]), entry["anchor"]["quote"],
                       json.dumps(entry.get("sku_anchor"), ensure_ascii=False))
+            if has_source_name:
+                values += (entry.get("source_name"),)
             for column, value in enumerate(values, 1):
                 _text(sheet, row, column, value)
         for column, label in enumerate(("文档ID", "品目ID", "标识类型", "供应商SKU", "确认范围", "锚点ID", "锚点摘录", "SKU锚点"), 1):
             _text(sheet, 7, column, label)
+        if has_source_name:
+            _text(sheet, 7, 9, "原文品目称呼")
         anchor_sheet = workbook.create_sheet("对应锚点原文")
         for column, label in enumerate(("来源ID", "文档ID", "文件名", "页码", "工作表", "单元格", "完整原文"), 1):
             _text(anchor_sheet, 1, column, label)

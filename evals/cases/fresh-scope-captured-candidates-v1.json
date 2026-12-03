@@ -1,0 +1,94 @@
+{
+  "protocol": "captured-candidate-regression-v1",
+  "note": "Real batch probe outputs, with opaque refs replaced by original cell coordinates; remaining candidate fields unchanged. Not an HTTP acceptance run or the unavailable old response.",
+  "case_id": "printer",
+  "observations": {
+    "initial": {
+      "original_response_sha256": "fbfa2ba725286ae7ecaedbf1d8a297665d3ec676bcada2f3ad3f020d99e3d751",
+      "source_id": "printer_b_quote",
+      "facts": [
+        {
+          "criterion_id": "quantity",
+          "item_id": "product",
+          "supplier": "b",
+          "value": "6",
+          "unit": "台",
+          "quote": "采购数量 6台",
+          "cells": [
+            "A4",
+            "B4"
+          ]
+        },
+        {
+          "criterion_id": "price",
+          "item_id": "product",
+          "supplier": "b",
+          "value": "本次未报价。",
+          "unit": "",
+          "quote": "不含税单价 本次未报价。",
+          "cells": [
+            "A5",
+            "B5"
+          ]
+        },
+        {
+          "criterion_id": "delivery",
+          "item_id": "product",
+          "supplier": "b",
+          "value": "4",
+          "unit": "个自然日",
+          "calendar": "natural_days",
+          "start_event": "订单确认",
+          "quote": "交付期限 订单确认后4个自然日交付。",
+          "cells": [
+            "A6",
+            "B6"
+          ]
+        }
+      ]
+    },
+    "feedback": {
+      "original_response_sha256": "d7917f57d64c829598a4a56314b8d5f6f5ea9f3575e839d827663fb750c1327c",
+      "source_id": "printer_b_quote",
+      "facts": [
+        {
+          "criterion_id": "quantity",
+          "item_id": "product",
+          "supplier": "b",
+          "value": "6",
+          "unit": "台",
+          "quote": "6台",
+          "cells": [
+            "B4"
+          ]
+        },
+        {
+          "criterion_id": "price",
+          "item_id": "product",
+          "supplier": "b",
+          "value": "本次未报价。",
+          "unit": "",
+          "quote": "不含税单价 本次未报价。",
+          "cells": [
+            "A5",
+            "B5"
+          ]
+        },
+        {
+          "criterion_id": "delivery",
+          "item_id": "product",
+          "supplier": "b",
+          "value": "4",
+          "unit": "自然日",
+          "quote": "交付期限 订单确认后4个自然日交付。",
+          "calendar": "natural_days",
+          "start_event": "订单确认后",
+          "cells": [
+            "A6",
+            "B6"
+          ]
+        }
+      ]
+    }
+  }
+}

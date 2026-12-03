@@ -30,6 +30,7 @@ class FakeProvider:
         *,
         timeout: float,
         max_output_tokens: int,
+        allow_text: bool = False,
     ) -> AIMessage:
         validate_request(messages, timeout, max_output_tokens)
         normalized = normalize_tools(tools)
@@ -37,6 +38,7 @@ class FakeProvider:
             deepcopy(
                 {
                     "operation": "decide",
+                    "allow_text": allow_text,
                     "messages": messages,
                     "tools": tools,
                     "timeout": timeout,

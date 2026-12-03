@@ -1,0 +1,73 @@
+[
+  {
+    "name": "数量",
+    "rule": {
+      "type": "numeric",
+      "operator": "gte",
+      "value": "20",
+      "unit": "箱"
+    },
+    "text": "样品 数量30箱",
+    "value": "30",
+    "unit": "箱",
+    "identity": "d4abc75c4e5c527ab473d1c6db80e3c0c5032f48f82fea276506f3ad0316463c",
+    "business_status": "满足"
+  },
+  {
+    "name": "箱数",
+    "rule": {
+      "type": "numeric",
+      "operator": "gte",
+      "value": "20",
+      "unit": "箱"
+    },
+    "text": "样品 数量30箱",
+    "value": "30",
+    "unit": "箱",
+    "identity": "80c56a67690b2cd0f382aa6231bfd93a027b6cdc500516d663b7fcda35090105",
+    "business_status": "待人工确认"
+  },
+  {
+    "name": "单价",
+    "rule": {
+      "type": "money",
+      "operator": "lte",
+      "value": "30",
+      "currency": "CNY",
+      "per_unit": "箱",
+      "tax_basis": "included"
+    },
+    "text": "含税单价25元/箱",
+    "value": "25",
+    "unit": "元/箱",
+    "identity": "c836c5f6d9e9af46be5e752797e5250061564f6d39212d2f18da495021c2842f",
+    "business_status": "满足"
+  },
+  {
+    "name": "品种",
+    "rule": {
+      "type": "enum",
+      "values": [
+        "红富士"
+      ]
+    },
+    "text": "品种 红富士",
+    "value": "红富士",
+    "unit": "",
+    "identity": "5701f5d6d4045a1cdc75c1c91f922f28113c74bba86da6bc3528b6071b0d1f26",
+    "business_status": "满足"
+  },
+  {
+    "name": "检测报告",
+    "rule": {
+      "type": "presence",
+      "description": "检测报告",
+      "must_be_present": true
+    },
+    "text": "将提供检测报告",
+    "value": true,
+    "unit": "",
+    "identity": "93fee3064066d240bfe318862559274bddf2313a3733604fa5b0fca77e487457",
+    "business_status": "待人工确认"
+  }
+]

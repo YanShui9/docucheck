@@ -19,6 +19,34 @@ from backend.tests.test_item_binding_api import binding_db, put  # noqa: F401
 ingestion_case = test_document_ingestion.ingestion_case
 
 
+@pytest.mark.parametrize('changed', ['checklist', 'binding', None])
+def test_review_preparation_pins_displayed_versions_and_replays(binding_db, changed):
+    engine, _, body = binding_db
+    version = put(engine, body)['current_version']
+    client = TestClient(create_app(engine))
+    conv = client.post('/api/v1/cases/case/conversations').json()['id']
+    payload = {'content': '正式核验', 'operation': 'review', 'expected_revision': 1,
+               'expected_checklist_version_id': body['checklist_version_id'],
+               'expected_item_binding_version_id': version['id']}
+    if changed:
+        payload['expected_' + ('checklist' if changed == 'checklist' else 'item_binding') + '_version_id'] = 'older-version'
+    result = client.post(f'/api/v1/conversations/{conv}/messages', json=payload,
+                         headers={'Idempotency-Key': 'prepared'})
+    assert result.status_code == (409 if changed else 202), result.text
+    if changed:
+        assert result.json()['error']['code'] == 'review_context_changed'
+        with engine.connect() as conn:
+            assert conn.execute(select(dynamic_runs)).first() is None
+    else:
+        replay = client.post(f'/api/v1/conversations/{conv}/messages', json=payload,
+                             headers={'Idempotency-Key': 'prepared'})
+        assert replay.json() == result.json()
+        payload['expected_item_binding_version_id'] = 'different-version'
+        conflict = client.post(f'/api/v1/conversations/{conv}/messages', json=payload,
+                               headers={'Idempotency-Key': 'prepared'})
+        assert conflict.status_code == 409 and conflict.json()['error']['code'] == 'idempotency_conflict'
+
+
 def submit(engine, key, workflow="auto"):
     client = TestClient(create_app(engine))
     conv = client.post("/api/v1/cases/case/conversations").json()["id"]

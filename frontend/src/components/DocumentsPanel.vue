@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import ErrorNotice from './ErrorNotice.vue'
+import { Button } from './ui/button'
 import { computed, defineAsyncComponent, onUnmounted, ref, watch } from 'vue'
 import { accessToken } from '../auth'
 import { fetchItemBindings } from '../itemBindings'
@@ -33,18 +35,37 @@ const emit = defineEmits<{
     supplierHandle: string
     supplierName: string
     modelName: string
+    uploadMode: 'append' | 'replace'
+    replaceDocumentId: string
   }]
   selectHistory: [snapshotId: string | null]
   loadOlderSnapshots: []
   refreshDocuments: []
   bindingsConfirmed: [target: { caseId: string; snapshotId: string }]
+  openDocument: [target: { caseId: string; snapshotId: string; documentId: string }]
 }>()
 
 const fileInput = ref<HTMLInputElement | null>(null)
+const selectedFile = ref<File | null>(null)
+const draggingFile = ref(false)
+function previewDocument(documentId: string) {
+  if (props.selectedCase && shownDocuments.value?.snapshot_id) emit('openDocument', {
+    caseId: props.selectedCase.id, snapshotId: shownDocuments.value.snapshot_id, documentId,
+  })
+}
+const uploadSection = ref<HTMLDetailsElement | null>(null)
+function openUpload() {
+  if (uploadSection.value) { uploadSection.value.open = true; uploadSection.value.scrollIntoView?.({ block: 'nearest' }) }
+}
 const role = ref<DocumentRecord['role']>('requirement')
 const supplierHandle = ref('')
 const supplierName = ref('')
 const modelName = ref('')
+const uploadMode = ref<'append' | 'replace'>('append')
+const replaceDocumentId = ref('')
+const replaceable = computed(() => (props.documents?.documents ?? []).filter(d =>
+  d.role === role.value && (d.supplier_handle ?? '') === (needsSupplier.value ? supplierHandle.value.trim() : '')))
+watch([role, supplierHandle, uploadMode], () => { replaceDocumentId.value = '' })
 const localError = ref('')
 const needsSupplier = computed(() => role.value !== 'requirement')
 const shownDocuments = computed(() =>
@@ -94,9 +115,35 @@ watch(() => shownDocuments.value?.documents.map(document => document.parse_statu
 watch(() => props.bindingRefreshKey, () => { void refreshBindings() })
 onUnmounted(() => { bindingGeneration++ })
 
-watch(() => props.documents?.revision, (revision, previous) => {
-  if (revision !== previous && fileInput.value) fileInput.value.value = ''
-})
+watch([() => props.selectedCase?.id, () => props.documents?.revision, () => props.canWrite], clearFile)
+
+function clearFile() {
+  if (fileInput.value) fileInput.value.value = ''
+  selectedFile.value = null
+  draggingFile.value = false
+  localError.value = ''
+}
+
+function chooseFile() {
+  selectedFile.value = fileInput.value?.files?.[0] ?? null
+  localError.value = ''
+}
+
+function dragOver(event: DragEvent) {
+  if (props.busy || !props.canWrite || !event.dataTransfer?.types.includes('Files')) return
+  event.dataTransfer.dropEffect = 'copy'
+  draggingFile.value = true
+}
+
+function dropFile(event: DragEvent) {
+  draggingFile.value = false
+  if (props.busy || !props.canWrite || !props.selectedCase) return
+  const files = event.dataTransfer?.files
+  if (!files?.length) return
+  clearFile()
+  if (files.length !== 1) { localError.value = '请一次选择一个 PDF 或 XLSX 文件。'; return }
+  selectedFile.value = files[0] ?? null
+}
 
 function changeHistory(event: Event) {
   const target = event.target as HTMLSelectElement
@@ -104,22 +151,26 @@ function changeHistory(event: Event) {
 }
 
 function submitUpload() {
+  if (props.busy || !props.canWrite || !props.selectedCase) return
   localError.value = ''
-  const file = fileInput.value?.files?.[0]
-  if (!file) {
+  const file = selectedFile.value ?? fileInput.value?.files?.[0]
+  if (!file || !/\.(pdf|xlsx)$/i.test(file.name)) {
     localError.value = '请选择 PDF 或 XLSX 文件。'
     return
   }
+  if (file.size > 10 * 1024 * 1024) { localError.value = '单文件不能超过 10 MiB。'; return }
   if (needsSupplier.value && (!supplierHandle.value.trim() ||
       !supplierName.value.trim())) {
     localError.value = '供应商资料请填写供应商编号和名称。'
     return
   }
+  if (uploadMode.value === 'replace' && !replaceDocumentId.value) { localError.value = '请选择要替换的当前文件。'; return }
   emit('upload', {
     file, role: role.value,
     supplierHandle: supplierHandle.value,
     supplierName: supplierName.value,
     modelName: modelName.value,
+    uploadMode: uploadMode.value, replaceDocumentId: replaceDocumentId.value,
   })
 }
 
@@ -138,18 +189,18 @@ function statusLabel(status: string): string {
 function roleLabel(value: string): string {
   return roleLabels[value] ?? value
 }
+const isPdf = (name: string) => /\.pdf$/i.test(name)
 </script>
 
 <template>
-  <section class="content-card" aria-labelledby="documents-title">
+  <section class="documents-page" aria-labelledby="documents-title">
     <div class="section-head">
       <div>
-        <span class="eyebrow">资料准备</span>
-        <h2 id="documents-title">上传采购资料</h2>
+        <h2 id="documents-title">采购资料</h2>
       </div>
-      <span v-if="shownRevision !== undefined" class="revision-tag">资料版本 {{ shownRevision }}</span>
+      <div class="documents-actions"><span v-if="shownRevision !== undefined" class="revision-tag">资料版本 {{ shownRevision }}</span><Button variant="outline" :disabled="!selectedCase || !canWrite || busy" @click="openUpload">＋ 添加资料</Button></div>
     </div>
-    <p class="section-intro">先上传需求单或订单，再添加供应商报价、产品说明及资质。每次上传都会保存新的资料版本，原件保留以便核对。</p>
+    <p class="section-intro">集中查看需求单、供应商报价和产品说明。资料按版本保存，原件保留以便核对。</p>
 
     <div v-if="!selectedCase" class="empty-state">
       <strong>先创建或选择采购任务</strong>
@@ -157,7 +208,20 @@ function roleLabel(value: string): string {
     </div>
     <template v-else>
       <p v-if="!canWrite" class="state-note">当前项目为只读权限，不能上传或替换资料。</p>
-      <form v-else class="upload-grid" @submit.prevent="submitUpload">
+      <details v-else ref="uploadSection" class="upload-section" :open="!documents?.documents.length">
+      <summary><span><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.5" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>上传采购资料</span><small>PDF / XLSX · 上限 10 MiB</small></summary>
+      <form class="upload-grid" @submit.prevent="submitUpload">
+        <div class="form-field file-field">
+          <input id="document-file" ref="fileInput" type="file" class="sr-only"
+                 accept=".pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                 :disabled="busy" @change="chooseFile" />
+          <label for="document-file" class="upload-dropzone" :class="{ 'is-dragover': draggingFile, 'is-disabled': busy }"
+                 @dragover.prevent="dragOver" @dragleave="draggingFile = false" @drop.prevent="dropFile">
+            <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m-4 4 4-4 4 4M5 15v5h14v-5" /></svg>
+            <strong>{{ selectedFile?.name ?? '点击选择文件，或将 PDF / XLSX 拖到这里' }}</strong>
+            <span>{{ selectedFile ? '选择资料类型后，点击「上传并解析」' : '上传后会生成新资料版本' }}</span>
+          </label>
+        </div>
         <div class="form-field">
           <label for="document-role">资料类型</label>
           <select id="document-role" v-model="role" class="field-control" :disabled="busy">
@@ -181,12 +245,15 @@ function roleLabel(value: string): string {
           <input id="model-name" v-model="modelName" class="field-control"
                  placeholder="例如品种、款号或型号；同一产品保持一致" maxlength="120" :disabled="busy" />
         </div>
-        <div class="form-field file-field">
-          <label for="document-file">PDF / XLSX 文件</label>
-          <input id="document-file" ref="fileInput" type="file" class="field-control file-control"
-                 accept=".pdf,.xlsx,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-                 :disabled="busy" />
+        <div class="form-field">
+          <label for="upload-mode">上传方式</label>
+          <select id="upload-mode" v-model="uploadMode" class="field-control" :disabled="busy"><option value="append">补充资料（保留当前文件）</option><option value="replace">替换指定文件（旧版保留）</option></select>
         </div>
+        <div v-if="uploadMode === 'replace'" class="form-field">
+          <label for="replace-document">要替换的当前文件</label>
+          <select id="replace-document" v-model="replaceDocumentId" class="field-control" :disabled="busy"><option value="">请选择</option><option v-for="d in replaceable" :key="d.id" :value="d.id">{{ d.original_name }}</option></select>
+        </div>
+        <p class="state-note">补充文件与原资料共同参与核验；替换只更新所选文件。更新后请重新核对要求与资料范围，旧报告保留原版本。</p>
         <div class="upload-actions">
           <button class="button button-primary" type="submit" :disabled="busy">
             {{ busy ? '正在上传…' : '上传并解析' }}
@@ -195,10 +262,11 @@ function roleLabel(value: string): string {
         </div>
         <p v-if="localError" class="form-error" role="alert">{{ localError }}</p>
       </form>
+      </details>
 
       <div class="document-list-head">
         <div>
-          <h3>{{ isHistorical ? '历史资料' : '当前资料' }}</h3>
+          <h3>{{ isHistorical ? '历史资料（只读追溯）' : '当前资料' }}</h3>
           <span>{{ shownDocuments?.documents.length ?? '—' }} 份</span>
         </div>
         <button class="text-button" type="button" :disabled="busy || (isHistorical && historyLoading)"
@@ -226,31 +294,42 @@ function roleLabel(value: string): string {
       <div v-if="isHistorical && historyLoading" class="loading-state" role="status">
         正在读取历史资料…
       </div>
-      <div v-else-if="isHistorical && historyError" class="alert" role="alert">
-        <span>{{ historyError }}</span>
+      <ErrorNotice v-else-if="isHistorical && historyError" :message="historyError">
         <button class="text-button" type="button" :disabled="busy" @click="emit('refreshDocuments')">重试</button>
         <button class="text-button" type="button" @click="emit('selectHistory', null)">返回当前版本</button>
-      </div>
+      </ErrorNotice>
       <div v-else-if="!shownDocuments?.documents.length" class="empty-state compact">
         <strong>{{ isHistorical ? '该历史版本没有资料' : '还没有资料' }}</strong>
         <span v-if="!isHistorical">上传采购需求后即可继续添加供应商资料。</span>
       </div>
-      <ul v-else class="document-list">
+      <div v-else class="document-table">
+      <div class="document-list-columns" aria-hidden="true"><span>文件名称</span><span>资料类型</span><span>归属与品目范围</span><span>解析状态</span></div>
+      <ul class="document-list">
         <li v-for="document in shownDocuments?.documents" :key="document.id" class="document-row">
-          <div class="document-icon" aria-hidden="true">{{ document.original_name.toLowerCase().endsWith('.pdf') ? 'PDF' : 'XLS' }}</div>
+          <div class="document-filename">
+            <span class="document-icon" :class="isPdf(document.original_name) ? 'document-pdf' : 'document-xlsx'" :title="isPdf(document.original_name) ? 'PDF' : 'XLSX'" aria-hidden="true">
+              <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linejoin="round"><path d="M6 3h5l4 4v10H6zM11 3v4h4" /><path v-if="isPdf(document.original_name)" d="M8 10h5m-5 3h4" /><path v-else d="M8 10h5v4H8zM10.5 10v4" /></svg>
+            </span>
+            <button class="document-name" type="button" :title="document.original_name"
+                    @click="previewDocument(document.id)">{{ document.original_name }}</button>
+          </div>
+          <span class="document-type">{{ roleLabel(document.role) }}</span>
           <div class="document-details">
-            <strong>{{ document.original_name }}</strong>
-            <span>{{ roleLabel(document.role) }}<template v-if="document.supplier_handle"> · {{ document.supplier_handle }}</template><template v-if="document.model_name"> · 产品标识 {{ document.model_name }}</template><template v-else-if="document.supplier_handle"> · 未设置产品标识</template></span>
+            <span v-if="document.supplier_handle">{{ document.supplier_name ?? document.supplier_handle }} · {{ document.model_name ? `产品标识 ${document.model_name}` : '未设置产品标识' }}</span>
             <span v-if="document.role !== 'requirement'">{{ bindingLabel(document.id) }}</span>
             <span v-else>买方资料用于整理采购要求</span>
+            <div class="document-actions">
+            <button class="text-button" type="button" @click="previewDocument(document.id)">查看文件 <span aria-hidden="true">↗</span></button>
             <button v-if="document.role !== 'requirement'" class="text-button binding-document-action" type="button" :disabled="busy"
                     @click="bindingDocumentId = document.id">{{ isHistorical || !canWrite ? '查看品目对应' : '关联采购品目' }}</button>
+            </div>
           </div>
-          <span class="status-pill" :class="`status-${document.parse_status}`">
+          <span class="status-cell" :class="`status-${document.parse_status}`">
             {{ statusLabel(document.parse_status) }}
           </span>
         </li>
       </ul>
+      </div>
       <DocumentItemBindings v-if="bindingDocument && shownDocuments?.snapshot_id && selectedCase"
                             :key="`${selectedCase.id}/${shownDocuments.snapshot_id}/${bindingDocument.id}`"
                             :case-id="selectedCase.id" :snapshot-id="shownDocuments.snapshot_id"

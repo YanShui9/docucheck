@@ -55,6 +55,9 @@ cases = Table(
     Column("project_id", String(32),
            ForeignKey("projects.id", name="fk_cases_project")),
     Column("revision", Integer, nullable=False),
+    Column("archived_at", DateTime),
+    Column("archive_reason", Text),
+    Column("archived_by", String(255)),
     Column("deletion_requested_at", precise_datetime),
     Column("deletion_cleanup_started_at", precise_datetime),
     Column("deletion_claim_id", String(32)),
@@ -373,3 +376,7 @@ from .item_binding_schema_v1 import add_run_binding_columns, define_item_binding
 item_binding_versions, item_binding_heads, item_binding_operations = define_item_binding_tables(metadata)
 add_run_binding_columns(dynamic_runs)
 add_run_binding_columns(assistant_runs)
+
+from .assessment_schema import define_assessments
+
+procurement_assessments = define_assessments(metadata)

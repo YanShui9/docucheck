@@ -1,0 +1,331 @@
+{
+  "protocol": "fresh-layout-first-pass-v1",
+  "date": "2026-11-17",
+  "synthetic": true,
+  "author_visible": true,
+  "independent_human_holdout": false,
+  "license": "CC0-1.0",
+  "format_scope": "XLSX only; header-over-value matrix and offset field/value rows with gaps; PDF/OCR not assessed",
+  "source_confirmation": "Scripted operator confirms whole-file single-item scope and explicit SKU anchors. All paper A files remain current append sources. No source_name alias.",
+  "all_currency": "元 is CNY in this synthetic scenario",
+  "cases": [
+    {
+      "case_id": "fan",
+      "item": {
+        "item_id": "product",
+        "name": "桌面循环扇",
+        "specification": "FAN-V3"
+      },
+      "criteria": [
+        {
+          "criterion_id": "quantity",
+          "item_id": "product",
+          "name": "采购数量",
+          "rule": {
+            "type": "numeric",
+            "operator": "eq",
+            "value": "10",
+            "unit": "台"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        },
+        {
+          "criterion_id": "price",
+          "item_id": "product",
+          "name": "含税单价",
+          "rule": {
+            "type": "money",
+            "operator": "lte",
+            "value": "70",
+            "currency": "CNY",
+            "per_unit": "台",
+            "tax_basis": "included"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        },
+        {
+          "criterion_id": "delivery",
+          "item_id": "product",
+          "name": "交付期限",
+          "rule": {
+            "type": "duration",
+            "operator": "lte",
+            "value": "4",
+            "calendar": "natural_days",
+            "start_event": "订单确认"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        }
+      ],
+      "sources": [
+        {
+          "source_id": "fan_a_quote",
+          "supplier_handle": "a",
+          "supplier_name": "启岳电器甲",
+          "role": "quote",
+          "filename": "fan_a_quote.xlsx",
+          "sheet": "供货资料",
+          "path": "inputs/fan/fan_a_quote.xlsx",
+          "cells": {
+            "A1": "采购品目",
+            "B1": "桌面循环扇",
+            "A2": "供应商",
+            "B2": "启岳电器甲",
+            "A3": "型号",
+            "B3": "FAN-V3",
+            "A5": "采购数量",
+            "B5": "含税单价",
+            "C5": "交付期限",
+            "A6": "10台",
+            "B6": "68元/台，含税。",
+            "C6": "订单确认后3个自然日交付。"
+          },
+          "identity_cells": [
+            "B1",
+            "B3"
+          ],
+          "metric_cells": {
+            "quantity": [
+              "A5",
+              "A6"
+            ],
+            "price": [
+              "B5",
+              "B6"
+            ],
+            "delivery": [
+              "C5",
+              "C6"
+            ]
+          },
+          "source_name_confirmation": null
+        },
+        {
+          "source_id": "fan_b_quote",
+          "supplier_handle": "b",
+          "supplier_name": "启岳电器乙",
+          "role": "quote",
+          "filename": "fan_b_quote.xlsx",
+          "sheet": "供货资料",
+          "path": "inputs/fan/fan_b_quote.xlsx",
+          "cells": {
+            "A1": "采购品目",
+            "B1": "桌面循环扇",
+            "A2": "供应商",
+            "B2": "启岳电器乙",
+            "A3": "型号",
+            "B3": "FAN-V3",
+            "A5": "采购数量",
+            "B5": "含税单价",
+            "C5": "交付期限",
+            "A6": "8台",
+            "B6": "74元/台，含税。",
+            "C6": "订单确认后6个自然日交付。"
+          },
+          "identity_cells": [
+            "B1",
+            "B3"
+          ],
+          "metric_cells": {
+            "quantity": [
+              "A5",
+              "A6"
+            ],
+            "price": [
+              "B5",
+              "B6"
+            ],
+            "delivery": [
+              "C5",
+              "C6"
+            ]
+          },
+          "source_name_confirmation": null
+        }
+      ]
+    },
+    {
+      "case_id": "paper",
+      "item": {
+        "item_id": "product",
+        "name": "A4复印纸",
+        "specification": "PAPER-80A"
+      },
+      "criteria": [
+        {
+          "criterion_id": "quantity",
+          "item_id": "product",
+          "name": "采购数量",
+          "rule": {
+            "type": "numeric",
+            "operator": "eq",
+            "value": "20",
+            "unit": "箱"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        },
+        {
+          "criterion_id": "price",
+          "item_id": "product",
+          "name": "含税单价",
+          "rule": {
+            "type": "money",
+            "operator": "lte",
+            "value": "150",
+            "currency": "CNY",
+            "per_unit": "箱",
+            "tax_basis": "included"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        },
+        {
+          "criterion_id": "delivery",
+          "item_id": "product",
+          "name": "交付期限",
+          "rule": {
+            "type": "duration",
+            "operator": "lte",
+            "value": "3",
+            "calendar": "natural_days",
+            "start_event": "订单确认"
+          },
+          "source": {
+            "kind": "user_defined",
+            "reason": "合成场景中由买方明确提出并由操作者确认"
+          }
+        }
+      ],
+      "sources": [
+        {
+          "source_id": "paper_a_quote",
+          "supplier_handle": "a",
+          "supplier_name": "澄川纸业甲",
+          "role": "quote",
+          "filename": "paper_a_quote.xlsx",
+          "sheet": "供货资料",
+          "path": "inputs/paper/paper_a_quote.xlsx",
+          "cells": {
+            "D2": "采购品目",
+            "E2": "A4复印纸",
+            "D3": "型号",
+            "E3": "PAPER-80A",
+            "D5": "供应商",
+            "E5": "澄川纸业甲",
+            "D7": "采购数量",
+            "E7": "20箱",
+            "D9": "含税单价",
+            "E9": "145元/箱，含税。",
+            "D11": "交付期限",
+            "E11": "订单确认后2个自然日交付。"
+          },
+          "identity_cells": [
+            "E2",
+            "E3"
+          ],
+          "metric_cells": {
+            "quantity": [
+              "D7",
+              "E7"
+            ],
+            "price": [
+              "D9",
+              "E9"
+            ],
+            "delivery": [
+              "D11",
+              "E11"
+            ]
+          },
+          "source_name_confirmation": null
+        },
+        {
+          "source_id": "paper_a_supply",
+          "supplier_handle": "a",
+          "supplier_name": "澄川纸业甲",
+          "role": "spec",
+          "filename": "paper_a_supply.xlsx",
+          "sheet": "供货资料",
+          "path": "inputs/paper/paper_a_supply.xlsx",
+          "cells": {
+            "D2": "采购品目",
+            "E2": "A4复印纸",
+            "D3": "型号",
+            "E3": "PAPER-80A",
+            "D5": "供应商",
+            "E5": "澄川纸业甲",
+            "D7": "采购数量",
+            "E7": "22箱"
+          },
+          "identity_cells": [
+            "E2",
+            "E3"
+          ],
+          "metric_cells": {
+            "quantity": [
+              "D7",
+              "E7"
+            ]
+          },
+          "source_name_confirmation": null
+        },
+        {
+          "source_id": "paper_b_quote",
+          "supplier_handle": "b",
+          "supplier_name": "澄川纸业乙",
+          "role": "quote",
+          "filename": "paper_b_quote.xlsx",
+          "sheet": "供货资料",
+          "path": "inputs/paper/paper_b_quote.xlsx",
+          "cells": {
+            "D2": "采购品目",
+            "E2": "A4复印纸",
+            "D3": "型号",
+            "E3": "PAPER-80A",
+            "D5": "供应商",
+            "E5": "澄川纸业乙",
+            "D7": "采购数量",
+            "E7": "20箱",
+            "D9": "含税单价",
+            "E9": "未报价。",
+            "D11": "交付期限",
+            "E11": "订单确认后3个工作日交付。"
+          },
+          "identity_cells": [
+            "E2",
+            "E3"
+          ],
+          "metric_cells": {
+            "quantity": [
+              "D7",
+              "E7"
+            ],
+            "price": [
+              "D9",
+              "E9"
+            ],
+            "delivery": [
+              "D11",
+              "E11"
+            ]
+          },
+          "source_name_confirmation": null
+        }
+      ]
+    }
+  ]
+}

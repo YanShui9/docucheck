@@ -132,9 +132,19 @@ def source_comparator(text: str) -> str:
     return candidates[0] if len(candidates) == 1 else "unknown" if candidates else "eq"
 
 
+def count_metric_labels(criterion: Criterion, item: ProcurementItem) -> tuple[str, ...]:
+    """A finite count family, after item binding; no inference from a bare number."""
+    if criterion.rule.type != "numeric":
+        return ()
+    labels = ("数量", "采购数量", criterion.rule.unit + "数")
+    label = criterion.name.removeprefix(item.name).strip()
+    return labels if label in labels else ()
+
+
 def strict_source_comparator(text: str, criterion: Criterion, item: ProcurementItem,
                              unit: str, *, model=None, start_event=None,
-                             bound_aliases=False, allow_range=False, money_aliases_v13=False) -> str:
+                             bound_aliases=False, allow_range=False, money_aliases_v13=False,
+                             count_aliases=False, source_labels=()) -> str:
     """Accept finite affirmative measurements; unknown prose is never equality.
 
     Check the full verified source span, including qualifications outside the
@@ -161,7 +171,7 @@ def strict_source_comparator(text: str, criterion: Criterion, item: ProcurementI
         return "unknown"
     measurement = measurements[0]
     normalize = lambda value: re.sub(r"\s+", "", value).casefold()
-    labels = [item.name, criterion.name]
+    labels = [item.name, criterion.name, *source_labels]
     head = normalize(text[:measurement.start()])
     metric_start = head.find(normalize(criterion.name))
     if model and metric_start >= 0 and normalize(model) in head[:metric_start]:
@@ -169,6 +179,8 @@ def strict_source_comparator(text: str, criterion: Criterion, item: ProcurementI
     label = criterion.name.removeprefix(item.name).strip()
     if bound_aliases and label in {"数量", "采购数量"} and criterion.rule.type == "numeric":
         labels.extend(("数量", "采购数量"))
+    if bound_aliases and count_aliases:
+        labels.extend(count_metric_labels(criterion, item))
     if bound_aliases and label in {"单价", "含税单价", "采购单价", "单价上限", "含税单价上限", "采购单价上限"} and criterion.rule.type == "money":
         labels.extend(("单价", "含税单价", "采购单价"))
     if bound_aliases and money_aliases_v13 and criterion.rule.type == "money" and label in {
@@ -248,7 +260,8 @@ def canonical_start_event(value: str | None) -> str | None:
     return re.sub(r"(?:之日起|之后|以后|后|起)$", "", value.strip()).strip()
 
 
-def duration_start_events(text: str, *, hints=(), legacy_duration=False, normalize_start=False) -> list[str]:
+def duration_start_events(text: str, *, hints=(), legacy_duration=False, normalize_start=False,
+                          terminal_delivery=False) -> list[str]:
     if not legacy_duration:
         # Explicit metric labels do not describe a start event. Remove only
         # the label, so a separate delivery/start condition remains visible.
@@ -258,11 +271,18 @@ def duration_start_events(text: str, *, hints=(), legacy_duration=False, normali
     if normalize_start:
         possible = list(dict.fromkeys(canonical_start_event(event) for event in possible))
     measurement = re.search(NUMBER_PATTERN, text)
+    tail = text[measurement.start():] if measurement is not None else ""
+    delivery_tail = re.fullmatch(r".*(?:内|前)交付(?:完成|完毕)?\s*", tail)
+    if terminal_delivery:
+        units = "|".join(re.escape(unit) for group in _DURATION_UNITS.values()
+                         for unit in sorted(group, key=len, reverse=True))
+        delivery_tail = re.fullmatch(
+            rf"{NUMBER_PATTERN}\s*(?:个\s*)?(?:{units})\s*(?:以内|内|前)?交付(?:完成|完毕)?[。.]?\s*", tail)
     # A bare terminal delivery verb is an end point. Explicit conditions
     # elsewhere in the source remain visible, including after the number.
     if (not legacy_duration and measurement is not None
             and not mentions(text[:measurement.start()], "交付")
-            and re.fullmatch(r".*(?:内|前)交付(?:完成|完毕)?\s*", text[measurement.start():])):
+            and delivery_tail):
         possible = [event for event in possible if event != "交付"]
     return possible
 

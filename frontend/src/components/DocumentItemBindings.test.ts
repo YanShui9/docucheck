@@ -116,6 +116,33 @@ async function fillExclusion(wrapper: ReturnType<typeof mount>) {
   await wrapper.get('[data-test="exclusion-reason"]').setValue('不属于本次采购型号')
 }
 
+test.each(['PHONE-A', null])('stages, confirms and reopens an optional source product name with uploaded model %s', async modelName => {
+  const source = [pdfBlocks[0]!, { ...pdfBlocks[0]!, id: 'name', ordinal: 1, source_text: '移动终端容量 128GB' }]
+  const base = pdfRead([], false, source)
+  let saved: unknown
+  const wrapper = await editor({ document: { ...pdfDocument, model_name: modelName } }, async (path, token, init) => {
+    if (init?.method === 'PUT') { saved = await base(path, token, init); return saved }
+    if (saved && path.endsWith('/item-bindings')) return saved
+    return base(path, token, init)
+  })
+  if (!wrapper.find('[data-test="binding-entry-form"]').exists()) await wrapper.get('[data-test="binding-add"]').trigger('click')
+  await wrapper.get('[data-test="binding-item"]').setValue('phone')
+  await wrapper.get('[data-test="binding-kind"]').setValue('pdf')
+  await wrapper.get('[data-test="binding-anchor"]').setValue('pdf-target')
+  await wrapper.get('[data-test="binding-sku"]').setValue('PHONE-A')
+  await wrapper.get('[data-test="binding-identifier"]').setValue('sku')
+  await wrapper.get('[data-test="binding-sku-anchor"]').setValue('pdf-target')
+  await wrapper.get('[data-test="binding-source-name"]').setValue('移动终端')
+  await wrapper.get('[data-test="binding-entry-form"]').trigger('submit')
+  expect(wrapper.get('[data-test="binding-pending"]').text()).toContain('原文品目称呼：移动终端')
+  await wrapper.get('[data-test="binding-confirm"]').setValue(true)
+  await wrapper.get('[data-test="binding-save"]').trigger('click'); await flushPromises()
+  expect(JSON.parse(writes()[0]![2].body).entries.find((e: { document_id: string }) => e.document_id === 'doc-a').source_name).toBe('移动终端')
+  expect(wrapper.get('[data-test="binding-current"]').text()).toContain('原文品目称呼：移动终端')
+  await wrapper.get('[data-test="binding-edit"]').trigger('click')
+  expect((wrapper.get('[data-test="binding-source-name"]').element as HTMLInputElement).value).toBe('移动终端')
+})
+
 test('stages a whole PDF page explicitly and saves all documents with strengthened confirmation', async () => {
   const wrapper = await editor({ document: pdfDocument }, pdfRead([otherExclusion]))
   await fillExclusion(wrapper)

@@ -16,6 +16,7 @@ export interface ItemBindingEntry {
   supplier_sku: string | null
   sku_anchor: EvidenceContextRecord | null
   single_item_confirmed: boolean
+  source_name?: string
 }
 export interface ExpandedItemBindingEntry extends ItemBindingEntry {
   supplier: string

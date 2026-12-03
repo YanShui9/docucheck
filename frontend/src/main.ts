@@ -2,6 +2,11 @@ import { createApp } from 'vue'
 import App from './App.vue'
 import { initializeIdentity } from './auth'
 import './style.css'
+import './styles/document-preview.css'
+import './styles/sidebar.css'
+import './styles/context-usage.css'
+import './styles/tokens.css'
+import './styles/motion.css'
 
 const target = document.getElementById('app')
 if (!target) throw new Error('app_root_missing')

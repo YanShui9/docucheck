@@ -3,3 +3,4 @@
 /evals/agent_interview/reference_observations*.json text eol=lf
 /evals/reports/agent-interview-2026-10-29.json text eol=lf
 /evals/reports/agent-interview-2026-10-29-traces/*.json text eol=lf
+/examples/dev-pack-*/parsed/*.json text eol=lf

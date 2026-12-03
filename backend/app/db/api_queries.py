@@ -70,10 +70,12 @@ class ApiQueries:
         conversation_id, now = uuid4().hex, _now()
         with self.engine.begin() as connection:
             case = connection.execute(select(
-                cases.c.id, cases.c.deletion_requested_at,
+                cases.c.id, cases.c.deletion_requested_at, cases.c.archived_at,
             ).where(cases.c.id == case_id).with_for_update()).first()
             if case is None:
                 raise ApiQueryError("not_found")
+            if case.archived_at is not None:
+                raise ApiQueryError("case_archived")
             if case.deletion_requested_at is not None:
                 raise ApiQueryError("case_deleting")
             connection.execute(insert(conversations).values(

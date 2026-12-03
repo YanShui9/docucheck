@@ -44,7 +44,11 @@ def test_current_bound_finite_metric_names_use_original_source_without_item_pref
     assert fact["quote"] == repo.blocks[1].text and fact["evidence_refs"] == [repo.blocks[1].evidence_id]
     result = evaluate_checklist(definition, [fact], {"A": True}, snapshot_id=repo.snapshot_id,
                                 rule_version=BINDING_RULE_VERSION, item_coverage={"A": {"phone": True}}, item_bindings=frozen)
-    assert result[0]["business_status"] == "满足"
+    # v18 still accepts these display labels. This fixture also contains a
+    # free product-title/specification line, so its full price scope needs review.
+    assert result[0]["business_status"] == ("待人工确认" if money else "满足")
+    if money:
+        assert result[0]["reason_code"] == "money_price_scope_unclear"
     for old_rule in ("dynamic-rules-v4", "dynamic-rules-v5"):
         with pytest.raises(ValueError, match="fact_criterion"):
             validate_fact(deepcopy(raw), definition, repo, "A", rule_version=old_rule, item_bindings=frozen)

@@ -5,12 +5,12 @@ export interface BindingDraft {
   itemId: string; kind: BindingSelector['kind']; sheet: string; startRow: string; endRow: string
   startColumn: string; endColumn: string; startPage: string; endPage: string
   anchorId: string; anchorQuote: string; identifierClass: ItemBindingEntry['identifier_class']
-  sku: string; skuAnchorId: string; skuQuote: string; singleItem: boolean
+  sku: string; skuAnchorId: string; skuQuote: string; sourceName: string; singleItem: boolean
 }
 export function newBindingDraft(): BindingDraft {
   return { itemId: '', kind: 'whole', sheet: '', startRow: '1', endRow: '1', startColumn: 'A', endColumn: 'B',
     startPage: '1', endPage: '1', anchorId: '', anchorQuote: '', identifierClass: 'unknown',
-    sku: '', skuAnchorId: '', skuQuote: '', singleItem: false }
+    sku: '', skuAnchorId: '', skuQuote: '', sourceName: '', singleItem: false }
 }
 function integer(value: string, max: number): number {
   if (!/^\d+$/.test(value.trim())) throw new Error('范围必须使用正整数。')
@@ -78,8 +78,13 @@ export function buildBindingEntry(draft: BindingDraft, document: DocumentRecord,
   const skuAnchor = sku ? context(draft.skuAnchorId, draft.skuQuote, document, blocks) : null
   if (sku && !skuAnchor!.quote.includes(sku)) throw new Error('型号依据的引用内容必须包含所填写的具体型号或货号。')
   if (draft.identifierClass === 'sku' && (!sku || (document.model_name && document.model_name !== sku))) throw new Error('请填写与上传信息一致的具体型号或货号，并选择文件中的原文依据。')
+  const sourceName = draft.sourceName.trim()
+  if (sourceName && (draft.identifierClass !== 'sku' || !sku)) throw new Error('确认原文品目称呼前，请先确认具体型号或货号及其原文依据。')
+  if (sourceName && (sourceName.length > 120 || /[\x00-\x1f]/.test(sourceName))) throw new Error('原文品目称呼不能超过 120 字，也不能包含换行或制表符。')
+  if (sourceName && !blocks.some(block => block.document_id === document.id && evidenceInSelector(block, selector) && block.source_text.includes(sourceName))) throw new Error('原文品目称呼须逐字出现在所选范围内；请核对范围，或先加载后续原文。')
   return { document_id: document.id, source_sha256: document.source_sha256, parser_version: parser, item_id: item.item_id,
     selector, anchor, identifier_class: draft.identifierClass, supplier_sku: sku, sku_anchor: skuAnchor,
+    ...(sourceName ? { source_name: sourceName } : {}),
     single_item_confirmed: selector.kind === 'whole' }
 }
 export function bindingRequestEntry(entry: ItemBindingEntry | ExpandedItemBindingEntry): ItemBindingEntry {
@@ -87,12 +92,13 @@ export function bindingRequestEntry(entry: ItemBindingEntry | ExpandedItemBindin
     item_id: entry.item_id, selector: { ...entry.selector }, anchor: { evidence_refs: [...entry.anchor.evidence_refs], quote: entry.anchor.quote },
     identifier_class: entry.identifier_class, supplier_sku: entry.supplier_sku,
     sku_anchor: entry.sku_anchor ? { evidence_refs: [...entry.sku_anchor.evidence_refs], quote: entry.sku_anchor.quote } : null,
+    ...(entry.source_name ? { source_name: entry.source_name } : {}),
     single_item_confirmed: entry.single_item_confirmed }
 }
 export function draftFromEntry(entry: ItemBindingEntry): BindingDraft {
   const result = { ...newBindingDraft(), itemId: entry.item_id, kind: entry.selector.kind,
     anchorId: entry.anchor.evidence_refs.length === 1 ? entry.anchor.evidence_refs[0]! : '', anchorQuote: entry.anchor.quote,
-    identifierClass: entry.identifier_class, sku: entry.supplier_sku ?? '',
+    identifierClass: entry.identifier_class, sku: entry.supplier_sku ?? '', sourceName: entry.source_name ?? '',
     skuAnchorId: entry.sku_anchor?.evidence_refs.length === 1 ? entry.sku_anchor.evidence_refs[0]! : '',
     skuQuote: entry.sku_anchor?.quote ?? '', singleItem: entry.single_item_confirmed }
   if (entry.selector.kind === 'xlsx') Object.assign(result, { sheet: entry.selector.sheet,

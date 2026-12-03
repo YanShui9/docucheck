@@ -13,6 +13,8 @@ export interface CaseRecord {
   revision: number
   created_at: string
   updated_at?: string
+  archived_at?: string | null
+  archive_reason?: string | null
 }
 
 export interface DocumentRecord {
@@ -165,6 +167,12 @@ export interface ChecklistView {
   issues: ChecklistIssue[]
   execution_available: boolean
   excluded_criterion_ids?: string[]
+}
+
+export interface ReviewContext {
+  expected_revision: number
+  expected_checklist_version_id: string
+  expected_item_binding_version_id: string
 }
 
 export interface CriterionChange {
@@ -411,11 +419,16 @@ export async function uploadDocument(
   expectedRevision: number,
   tokenProvider: TokenProvider,
   modelName = '',
+  update?: { mode: 'append' | 'replace'; documentId?: string },
 ): Promise<{ document_id: string; revision: number }> {
   const form = new FormData()
   form.set('file', file)
   form.set('role', role)
   form.set('expected_revision', String(expectedRevision))
+  if (update) {
+    form.set('upload_mode', update.mode)
+    if (update.documentId) form.set('replace_document_id', update.documentId)
+  }
   if (role !== 'requirement') {
     form.set('supplier_handle', supplierHandle.trim())
     form.set('supplier_name', supplierName.trim())

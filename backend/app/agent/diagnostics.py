@@ -27,11 +27,20 @@ DYNAMIC_REJECTION_CODES = frozenset({
     "material_sources_rule", "material_sources_overlap", "material_source_criterion", "material_source_item",
     "money_tax_source_budget",
 })
+ASSISTANT_OUTPUT_GUARD_CODES = frozenset({
+    "evidence_not_read", "evidence_not_retrieved", "evidence_answer_required",
+    "retrieval_item_changed", "citation_quote", "citation_context_unread",
+    "quote_calculation_input", "quote_calculation_source", "evidence_answer_value",
+    "evidence_scope", "evidence_relationship", "item_binding_scope", "item_binding_item",
+    "checklist_edit_scope", "checklist_edit_target", "checklist_edit_item_scope", "formal_unavailable",
+})
 _TOOLS = frozenset(DEFINITIONS) | {
     "get_checklist", "propose_checklist", "review_checklist", "read_sources", "batch_cache",
-    "read_checklist", "answer_checklist", "read_task_history", "read_conversation_history", "read_first_task_message",
+    "chat", "read_context", "prepare_changes", "propose_changes", "search_evidence", "read_source", "answer_evidence",
+    "read_checklist", "answer_checklist", "show_review_entry", "read_task_history", "read_conversation_history", "read_first_task_message",
 }
 _ERRORS = ProviderError._CODES | frozenset({
+    "assistant_output_invalid",
     "invalid_tool_result", "evidence_scope", "supplier_scope", "fact_set_scope",
     "unknown_tool", "answer_invalid", "decision_budget", "input_budget",
     "output_budget", "model_budget", "tool_budget", "deadline", "cancelled",
@@ -39,7 +48,8 @@ _ERRORS = ProviderError._CODES | frozenset({
     "checklist_read_no_progress", "checklist_read_scope_budget", "checklist_edit_scope_budget",
     "context_budget", "token_budget",
 })
-_DETAILS = SAFE_VALIDATION_DETAILS | ProviderError._DETAILS | {
+_DETAILS = SAFE_VALIDATION_DETAILS | ProviderError._DETAILS | ASSISTANT_OUTPUT_GUARD_CODES | {
+    "output_validation_failed",
     "schema_validation", "other_validation",
     "history_scope_rejected", "history_no_progress",
 }
@@ -127,7 +137,8 @@ def safe_trace_events(events) -> list[dict]:
                     summary[key] = event[key]
         elif kind == "tool":
             summary["tool"] = event.get("tool") if isinstance(event.get("tool"), str) and event["tool"] in _TOOLS else "other"
-            for key in ("ordinal", "rejected_count", "request_parts", "completed_parts", "context_repack_count"):
+            for key in ("ordinal", "rejected_count", "request_parts", "completed_parts", "context_repack_count",
+                        "source_repaired_count", "explicit_unquoted_count"):
                 if _integer(event.get(key)):
                     summary[key] = event[key]
             for key in ("initial_rejection_codes", "rejection_codes"):

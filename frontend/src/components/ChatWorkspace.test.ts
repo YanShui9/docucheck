@@ -24,6 +24,86 @@ function reads(path: string) {
 }
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); apiRequest.mockReset(); vi.useRealTimers() })
 
+test('prepared review submits pinned versions through the existing chat flow and keeps the draft', async () => {
+  apiRequest.mockImplementation((path: string, _token: unknown, options?: RequestInit) => {
+    if (path.endsWith('/documents')) return Promise.resolve({ case_id: 'case-a', snapshot_id: 'snap-a', revision: 1,
+      documents: [{ id: 'doc-a', original_name: '报价.xlsx', supplier_handle: 'A', supplier_name: '供应商A', role: 'quote', parse_status: 'complete' }] })
+    if (path.endsWith('/checklist')) return Promise.resolve({ case_id: 'case-a', snapshot_id: 'snap-a', revision: 1,
+      is_current_snapshot: true, state: 'confirmed', execution_available: true,
+      confirmed_version: { id: 'check-a', definition: { items: [{ item_id: 'chair', name: '办公椅' }], criteria: [
+        { criterion_id: 'price', item_id: 'chair', name: '含税单价', enabled: true, required: true, conditions: [], rule: { type: 'money', operator: 'lte', value: '360', currency: 'CNY', per_unit: '把', tax_basis: 'included' } }] } } })
+    if (path.endsWith('/item-bindings')) return Promise.resolve({ case_id: 'case-a', snapshot_id: 'snap-a', state: 'confirmed',
+      current_version: { id: 'binding-a', checklist_version_id: 'check-a', payload: { entries: [
+        { document_id: 'doc-a', item_id: 'chair', selector: { kind: 'whole' } }] } } })
+    if (path.includes('/conversations?')) return Promise.resolve({ conversations: [{ id: 'conv-a' }], next_offset: null })
+    if (path.includes('/messages?')) return Promise.resolve({ messages: [], next_offset: null })
+    if (path === '/conversations/conv-a/messages' && options?.method === 'POST') return Promise.resolve({ run_id: 'run-a' })
+    return reads(path)
+  })
+  const wrapper = setup(); await wrapper.setProps({ revision: 1 }); await flushPromises()
+  await wrapper.get('textarea').setValue('还有一个想稍后问的问题')
+  const entry = wrapper.findAll('button').find(b => b.text() === '正式核验')
+  expect(entry).toBeDefined()
+  await entry!.trigger('click'); await flushPromises()
+  const start = document.body.querySelector<HTMLButtonElement>('[data-test="start-prepared-review"]')
+  expect(start?.disabled).toBe(false)
+  start!.click(); await flushPromises()
+  const post = apiRequest.mock.calls.find(([path, , options]) => path === '/conversations/conv-a/messages' && options?.method === 'POST')
+  expect(JSON.parse(post![2].body)).toMatchObject({ operation: 'review', expected_revision: 1,
+    expected_checklist_version_id: 'check-a', expected_item_binding_version_id: 'binding-a' })
+  expect(wrapper.get('textarea').element.value).toBe('还有一个想稍后问的问题')
+})
+
+test('direct formal review opens its frozen report and original sources', async () => {
+  apiRequest.mockImplementation((path: string) => {
+    if (path.includes('/conversations?')) return Promise.resolve({ conversations: [{ id: 'conv-a' }], next_offset: null })
+    if (path.includes('/messages?')) return Promise.resolve({ messages: [{ id: 'm', role: 'user', content: '正式核验', run_id: 'run-a' }], next_offset: null })
+    if (path === '/agent-runs/run-a') return Promise.resolve({ id: 'run-a', conversation_id: 'conv-a', snapshot_id: 'snap-a', revision: 1,
+      workflow: 'review', status: 'completed', is_current: true, answer_text: '四项核验已完成。' })
+    return reads(path)
+  })
+  const w = setup(); await flushPromises()
+  const report = w.findAll('button').find(b => b.text().includes('查看完整报告'))
+  expect(report).toBeDefined()
+  await report!.trigger('click')
+  expect(w.emitted('openReview')).toEqual([[{ caseId: 'case-a', snapshotId: 'snap-a', runId: 'run-a' }]])
+  w.findComponent({ name: 'AssistantAnswer' }).vm.$emit('cite', 'source-a')
+  expect(w.emitted('openEvidence')).toEqual([[{ caseId: 'case-a', snapshotId: 'snap-a', evidenceId: 'source-a' }]])
+})
+
+test.each([true, false])('formal answers retain their currentness marker: current=%s', async (isCurrent) => {
+  apiRequest.mockImplementation((path: string) => {
+    if (path.includes('/conversations?')) return Promise.resolve({ conversations: [{ id: 'conv-a' }], next_offset: null })
+    if (path.includes('/messages?')) return Promise.resolve({ messages: [
+      { id: 'message-a', role: 'user', content: '执行完整审查', run_id: 'run-a' }], next_offset: null })
+    if (path === '/agent-runs/run-a') return Promise.resolve({ id: 'run-a', conversation_id: 'conv-a',
+      revision: 0, status: 'completed', workflow: 'auto', is_current: isCurrent, answer_text: '已完成4项核验，其中1项待人工确认。' })
+    return reads(path)
+  })
+  const wrapper = setup(); await flushPromises()
+  expect(wrapper.text()).toContain('已完成4项核验，其中1项待人工确认。')
+  expect(wrapper.text().includes('历史资料对应或审查要求')).toBe(!isCurrent)
+  expect(apiRequest.mock.calls.some(([path]) => path.endsWith('/assistant-result'))).toBe(false)
+})
+
+test('binding changes revalidate formal answers and clear the pending-read notice', async () => {
+  let stale = false
+  apiRequest.mockImplementation((path: string) => {
+    if (path.includes('/conversations?')) return Promise.resolve({ conversations: [{ id: 'conv-a' }], next_offset: null })
+    if (path.includes('/messages?')) return Promise.resolve({ messages: [
+      { id: 'message-a', role: 'user', content: '正式核验', run_id: 'run-a' }], next_offset: null })
+    if (path === '/agent-runs/run-a') return Promise.resolve({ id: 'run-a', conversation_id: 'conv-a', snapshot_id: 'snapshot-a',
+      revision: 0, status: 'completed', workflow: 'review', is_current: !stale, answer_text: '已完成四项核验。' })
+    return reads(path)
+  })
+  const wrapper = setup(); await flushPromises()
+  stale = true
+  await wrapper.setProps({ bindingChanges: { 'snapshot-a': 1 } }); await flushPromises()
+  expect(wrapper.text()).toContain('已完成四项核验。')
+  expect(wrapper.text()).toContain('历史资料对应或审查要求')
+  expect(wrapper.text()).not.toContain('正在核对历史结果')
+})
+
 test('context ring sits inside the composer immediately before send and missing Run does not fetch', async () => {
   apiRequest.mockImplementation(reads)
   const wrapper = setup(); await flushPromises()
@@ -109,7 +189,7 @@ test('formal answer separates verified sources from conclusions without changing
     return reads(path)
   })
   const wrapper = setup(); await flushPromises()
-  expect(wrapper.get('.answer-text').text()).toBe(conclusion)
+  expect(wrapper.findComponent({ name: 'MessageContent' }).props('text')).toBe(conclusion)
   expect(wrapper.get('.answer-original p').text()).toBe(answer)
   expect((wrapper.get('.answer-original').element as HTMLDetailsElement).open).toBe(false)
   const source = wrapper.get('.chat-citations button')
@@ -131,7 +211,7 @@ test('a review export from a different snapshot cannot replace the displayed ans
     return reads(path)
   })
   const wrapper = setup(); await flushPromises()
-  expect(wrapper.get('.answer-text').text()).toBe(answer)
+  expect(wrapper.findComponent({ name: 'MessageContent' }).props('text')).toBe(answer)
   expect(wrapper.find('.chat-citations button').exists()).toBe(false)
   expect(wrapper.text()).toContain('来源暂时无法读取')
 })

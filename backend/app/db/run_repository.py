@@ -53,6 +53,8 @@ class SubmitRun:
     idempotency_key: str
     requester_key: str | None = None
     workflow: str = "auto"
+    expected_checklist_version_id: str | None = None
+    expected_item_binding_version_id: str | None = None
 
 
 @dataclass(frozen=True)
@@ -93,6 +95,9 @@ def _hash_request(request: SubmitRun) -> str:
                "content": request.content, "mode": request.mode}
     if request.workflow != "auto":
         payload["workflow"] = request.workflow
+    for name in ("expected_checklist_version_id", "expected_item_binding_version_id"):
+        if getattr(request, name) is not None:
+            payload[name] = getattr(request, name)
     encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True,
                          separators=(",", ":")).encode("utf-8")
     return sha256(encoded).hexdigest()
@@ -174,9 +179,11 @@ class RunRepository:
     def _require_current_case(self, connection, run_id: str) -> None:
         run = self._read_run(connection, run_id)
         case = connection.execute(select(
-            cases.c.revision, cases.c.deletion_requested_at,
+            cases.c.revision, cases.c.deletion_requested_at, cases.c.archived_at,
         ).where(
             cases.c.id == run["case_id"]).with_for_update()).first()
+        if case is not None and case.archived_at is not None:
+            raise RepositoryError("case_archived")
         if case is not None and case.deletion_requested_at is not None:
             raise RepositoryError("case_deleting")
         if case is None or case.revision != run["revision"]:
@@ -275,11 +282,13 @@ class RunRepository:
                     resource_id=run_id, created_at=now,
                 ))
                 case = connection.execute(select(
-                    cases.c.revision, cases.c.deletion_requested_at,
+                    cases.c.revision, cases.c.deletion_requested_at, cases.c.archived_at,
                 ).where(
                     cases.c.id == request.case_id).with_for_update()).first()
                 if case is None:
                     raise RepositoryError("scope_mismatch")
+                if case.archived_at is not None:
+                    raise RepositoryError("case_archived")
                 if case.deletion_requested_at is not None:
                     raise RepositoryError("case_deleting")
                 if case.revision != request.expected_revision:
@@ -300,6 +309,10 @@ class RunRepository:
                 assistant_binding = (bind_assistant(connection, request, run_id)
                                      if request.workflow == "assistant" else None)
                 binding = (None if assistant_binding is not None else bind_workflow(connection, request, run_id))
+                if request.expected_checklist_version_id is not None and (
+                        binding is None or binding["checklist_version_id"] != request.expected_checklist_version_id
+                        or binding["item_binding_version_id"] != request.expected_item_binding_version_id):
+                    raise RepositoryError("review_context_changed")
                 correction_id = connection.scalar(select(corrections.c.id).where(
                     corrections.c.to_snapshot_id == request.snapshot_id,
                 ))
@@ -663,8 +676,10 @@ class RunRepository:
                     if connection.scalar(select(assistant_runs.c.run_id).where(assistant_runs.c.run_id == run_id).with_for_update()) is None:
                         raise RepositoryError("invalid_request")
                 case = connection.execute(select(
-                    cases.c.revision, cases.c.deletion_requested_at,
+                    cases.c.revision, cases.c.deletion_requested_at, cases.c.archived_at,
                 ).where(cases.c.id == row["case_id"]).with_for_update()).first()
+                if case is not None and case.archived_at is not None:
+                    raise RepositoryError("case_archived")
                 if case is not None and case.deletion_requested_at is not None:
                     raise RepositoryError("case_deleting")
                 existing = self._replay_attempt(

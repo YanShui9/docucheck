@@ -39,16 +39,21 @@ class EvidenceRepository:
                  *, snapshot_id: str | None = None,
                  scoped_blocks: tuple[ScopedEvidence, ...] | None = None,
                  document_names: dict[str, str] | None = None,
+                 supplier_names: dict[str, str] | None = None,
                  allow_empty: bool = False):
         if (snapshot_id is None) != (scoped_blocks is None):
             raise ValueError("invalid_snapshot")
         empty = allow_empty and revision == 0 and not documents and not scoped_blocks
-        if not empty and (not documents or len(documents) > 7 or revision < 1):
+        if not empty and (not documents or len(documents) > 20 or revision < 1):
             raise ValueError("invalid_snapshot")
         if len({d.document_id for d in documents}) != len(documents):
             raise ValueError("duplicate_document")
         if document_names and not set(document_names) <= {d.document_id for d in documents}:
             raise ValueError("evidence_scope")
+        if supplier_names and (not set(supplier_names) <= {d.supplier for d in documents if d.supplier}
+                               or any(not isinstance(name, str) or not name.strip() or len(name) > 255
+                                      for name in supplier_names.values())):
+            raise ValueError("supplier_scope")
         if any(
             d.document_id.lower().endswith(".pdf")
             and (type(d.parsed.total_pages) is not int or d.parsed.total_pages < 1)
@@ -60,6 +65,7 @@ class EvidenceRepository:
         self.case_id, self.revision = case_id, revision
         self.documents = tuple(documents)
         self._document_names = dict(document_names or {})
+        self._supplier_names = dict(supplier_names or {})
         self.snapshot_id = snapshot_id or digest([case_id, revision, [asdict(d) for d in documents]])
         blocks = []
         if scoped_blocks is None:
@@ -100,6 +106,9 @@ class EvidenceRepository:
     def source_name(self, document_id: str) -> str:
         return self._document_names.get(document_id, document_id)
 
+    def supplier_name(self, supplier: str) -> str | None:
+        return self._supplier_names.get(supplier)
+
     def supplier_blocks(self, supplier: str) -> list[ScopedEvidence]:
         self.assert_supplier(supplier)
         return [b for b in self.blocks if b.role == "requirement" or b.supplier == supplier]
@@ -138,7 +147,7 @@ def load_case(case_dir: Path) -> EvidenceRepository:
     """
     manifest = json.loads((case_dir / "manifest.json").read_text(encoding="utf-8"))
     items = manifest["documents"]
-    if not isinstance(items, list) or not 1 <= len(items) <= 7:
+    if not isinstance(items, list) or not 1 <= len(items) <= 20:
         raise ValueError("case_file_limit")
     source_items = []
     total_pdf_pages = 0

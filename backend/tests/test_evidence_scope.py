@@ -97,11 +97,11 @@ def test_pdf_page_without_extracted_body_is_partial_even_if_full_document_flag_i
     assert "page:0:no_body_text" in result.coverage_issues
 
 
-def test_case_rejects_eighth_file_before_opening_sources(tmp_path: Path) -> None:
+def test_case_rejects_twenty_first_file_before_opening_sources(tmp_path: Path) -> None:
     module = import_module("backend.app.evidence.repository")
     manifest = {
         "case_id": "too-many", "revision": 1,
-        "documents": [{"file": f"missing-{index}.pdf"} for index in range(8)],
+        "documents": [{"file": f"missing-{index}.pdf"} for index in range(21)],
     }
     (tmp_path / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
 

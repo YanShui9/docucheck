@@ -229,7 +229,7 @@ def test_upload_limits_active_suppliers_and_documents(uploaded_api):
     extra = _upload(client, case_id, name="vendor-d-quote.xlsx", content=content,
                     role="quote", supplier="vendor-d", revision=7, key="fourth")
     assert extra.status_code == 422
-    assert extra.json()["error"]["code"] == "case_file_limit"
+    assert extra.json()["error"]["code"] == "case_supplier_limit"
     assert client.get(f"/api/v1/cases/{case_id}/documents").json()[
         "revision"] == 7
     assert len([p for p in (storage / "uploads").rglob("*.*") if p.is_file()]) == 7

@@ -455,6 +455,7 @@ onUnmounted(() => { generation++ })
                 <div class="binding-entry-heading"><strong>{{ itemName(row.original.item_id) }}</strong><span class="binding-badge">{{ uncertain ? '保存前记录' : historical ? '历史记录' : '已关联' }}</span></div>
                 <p class="binding-entry-range">{{ rangeLabel(row.original.selector) }}</p>
                 <p v-if="row.original.supplier_sku" class="state-note">具体型号或货号：{{ row.original.supplier_sku }}</p>
+                <p v-if="row.original.source_name" class="state-note">原文品目称呼：{{ row.original.source_name }}</p>
                 <details class="binding-entry-evidence"><summary>查看名称依据</summary><blockquote>{{ row.original.anchor.quote }}</blockquote></details>
                 <div class="binding-actions">
                   <button class="text-button" type="button" :disabled="!!leaveAction" @click="preview(row.original.anchor.evidence_refs[0]!)">查看原件</button>
@@ -480,6 +481,7 @@ onUnmounted(() => { generation++ })
               <p v-if="row.original" class="binding-entry-range">原关联：{{ itemName(row.original.item_id) }} · {{ rangeLabel(row.original.selector) }}</p>
               <p v-if="row.entry" class="binding-entry-range">{{ row.original ? '改为' : '使用范围' }}：{{ rangeLabel(row.entry.selector) }}</p>
               <p v-if="row.entry?.supplier_sku" class="state-note">具体型号或货号：{{ row.entry.supplier_sku }}</p>
+              <p v-if="row.entry?.source_name" class="state-note">原文品目称呼：{{ row.entry.source_name }}</p>
               <details v-if="row.entry" class="binding-entry-evidence"><summary>查看本次名称依据</summary><blockquote>{{ row.entry.anchor.quote }}</blockquote></details>
               <div class="binding-row-actions">
                 <button v-if="row.entry" class="text-button" type="button" data-test="binding-edit" :disabled="locked || formChanged" @click="edit(index)">继续修改</button>
@@ -512,9 +514,10 @@ onUnmounted(() => { generation++ })
             <label>文件哪里写明了商品名称<select v-model="draft.anchorId" data-test="binding-anchor" class="field-control" @change="chooseAnchor()"><option value="">选择包含商品名称或明确型号的原文</option><option v-for="block in evidence" :key="block.id" :value="block.id">{{ location(block) }} · {{ block.source_text.slice(0, 70) }}</option></select></label>
             <label>引用内容（从原文带入，可缩短）<textarea v-model="draft.anchorQuote" data-test="binding-quote" class="field-control" maxlength="2000" rows="2" placeholder="保留连续原文，不可改写或拼接" /></label>
             <div class="binding-actions"><p class="state-note">用来确认商品名称；即使名称写在表头，也不会把表头之外的内容加入审查范围。</p><button v-if="draft.anchorId" class="text-button" type="button" data-test="binding-original" @click="preview(draft.anchorId)">查看依据原件</button></div>
-            <details v-if="document.model_name" class="binding-advanced">
-              <summary>核对上传时填写的商品信息</summary>
-              <p class="state-note">上传时填写了「{{ document.model_name }}」。请说明它是商品名称还是具体型号；不清楚可保留“暂不确定”。</p>
+            <details v-if="document.model_name || draft.sku.trim() || draft.sourceName.trim()" class="binding-advanced" :open="!document.model_name">
+              <summary>{{ document.model_name ? '核对上传时填写的商品信息' : '核对原文中的型号信息' }}</summary>
+              <p v-if="document.model_name" class="state-note">上传时填写了「{{ document.model_name }}」。请说明它是商品名称还是具体型号；不清楚可保留“暂不确定”。</p>
+              <p v-else class="state-note">上传时未填写型号信息。请核对文件原文，确认所填型号或货号的归属；不清楚可保留“暂不确定”。</p>
               <label>这段信息表示什么<select v-model="draft.identifierClass" data-test="binding-identifier" class="field-control"><option value="unknown">暂不确定</option><option value="category">采购商品名称</option><option value="sku">供应商的具体型号或货号</option></select></label>
             </details>
             <details class="binding-advanced" :open="!!draft.sku || draft.identifierClass === 'sku'">
@@ -525,6 +528,11 @@ onUnmounted(() => { generation++ })
                 <label>文件哪里写明了型号或货号<select v-model="draft.skuAnchorId" data-test="binding-sku-anchor" class="field-control" @change="chooseAnchor(true)"><option value="">选择型号或货号所在原文</option><option v-for="block in evidence" :key="block.id" :value="block.id">{{ location(block) }} · {{ block.source_text.slice(0, 70) }}</option></select></label>
                 <label>型号或货号的引用内容<textarea v-model="draft.skuQuote" data-test="binding-sku-quote" class="field-control" maxlength="2000" rows="2" /></label>
               </template>
+            </details>
+            <details class="binding-advanced" :open="!!draft.sourceName">
+              <summary>原文品目称呼（选填）</summary>
+              <p class="state-note">例如清单叫“脐橙礼箱”，原文写“橙子”。先确认具体型号或货号，再填写所选范围里的原文称呼。保存即确认它对应本采购商品；数量、单位和附带条件仍会分别核对。</p>
+              <label>原文里的称呼<input v-model="draft.sourceName" data-test="binding-source-name" class="field-control" maxlength="120" placeholder="称呼一致或不确定时可留空" /></label>
             </details>
             <details class="binding-preview">
               <summary>查看所选范围的文字</summary>

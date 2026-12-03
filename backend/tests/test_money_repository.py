@@ -7,6 +7,7 @@ import pytest
 from openpyxl import Workbook, load_workbook
 from sqlalchemy import update
 
+from backend.app.criteria.facts import BINDING_RULE_VERSION
 from backend.app.db.agent_snapshot import load_agent_snapshot
 from backend.app.db.dynamic_repository import DynamicRepository
 from backend.app.db.ingestion import DocumentIngestion
@@ -27,10 +28,13 @@ def money_case(ingestion_case, request):
     book = Workbook()
     sheet = book.active
     sheet.title = "报价"
-    equivalent = getattr(request, "param", None) == "equivalent"
+    variant = getattr(request, "param", None)
+    equivalent = variant == "equivalent"
     rows = ([("苹果",), ("不含税单价", 25, "元/箱"), ("不含税单价", "25.00", "元/箱")]
             if equivalent else [("苹果",), ("不含税单价", 25, "元/箱"), ("税费口径", "含税"),
                                 ("报价日期", "2026-10-19 00:00:00")])
+    if variant == "condition":
+        rows = [("苹果",), ("不含税单价", 25, "元/箱"), ("备注", "另收运费")]
     for row in rows:
         sheet.append(row)
     stream = BytesIO()
@@ -85,7 +89,7 @@ def execute_money(case):
 def test_worker_persists_tax_conflict_and_api_exports_both_independent_sources(money_case):
     client, _, *_ = money_case
     run_id, payload, repo = execute_money(money_case)
-    assert payload["rule_version"] == "dynamic-rules-v16"
+    assert payload["rule_version"] == BINDING_RULE_VERSION
     assert payload["checks"][0]["business_status"] == "资料冲突"
     tax_refs = {b.evidence_id for b in repo.blocks if b.cell in {"A3", "B3"}}
     fact = payload["facts"][0]
@@ -146,3 +150,26 @@ def test_verified_history_rejects_changed_tax_metadata_even_after_rehash(money_c
             payload_json=changed, payload_digest=digest(changed)))
     with pytest.raises(RepositoryError, match="dynamic_source_changed"):
         DynamicRepository(engine).verified(run_id)
+
+
+@pytest.mark.parametrize("money_case", ["condition"], indirect=True)
+def test_unknown_price_condition_survives_sql_history_and_json_excel_exports(money_case):
+    client, engine, *_ = money_case
+    run_id, payload, repo = execute_money(money_case)
+    check = payload["checks"][0]
+    assert (check["business_status"], check["reason_code"]) == ("待人工确认", "money_price_scope_unclear")
+    note_refs = {b.evidence_id for b in repo.blocks if b.cell in {"A3", "B3"}}
+    fact = payload["facts"][0]
+    assert set(fact["price_sources"][0]["evidence_refs"]) == note_refs
+    api = client.get(f"/api/v1/agent-runs/{run_id}/checks")
+    assert api.status_code == 200
+    assert set(api.json()["checks"][0]["price_source_groups"][0]["evidence_refs"]) == note_refs
+    exported = client.get(f"/api/v1/agent-runs/{run_id}/export")
+    assert exported.status_code == 200
+    assert note_refs <= {s["evidence_id"] for s in exported.json()["sources"]}
+    excel = client.get(f"/api/v1/agent-runs/{run_id}/export?format=xlsx")
+    assert excel.status_code == 200
+    book = load_workbook(BytesIO(excel.content))
+    assert "单价引用分组" in book.sheetnames
+    assert note_refs <= {row[0] for row in book["原文来源"].iter_rows(min_row=2, values_only=True)}
+    assert DynamicRepository(engine).verified(run_id)[1] == payload

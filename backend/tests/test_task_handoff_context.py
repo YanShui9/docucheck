@@ -82,10 +82,14 @@ def test_read_task_history_uses_bound_callback_and_paired_tool_messages():
 def test_unbound_task_history_tool_is_unavailable_and_forbidden_history_stops_safely():
     plain = AssistantAgent(EvidenceRepository.empty("c", "s"), Decisions())
     assert "read_task_history" not in [s["function"]["name"] for s in plain.schemas]
-    def forbidden(*_, **__):
+    calls = []
+    def forbidden(ids, **kwargs):
+        calls.append(ids)
         raise ValueError("history_scope")
     result = AssistantAgent(EvidenceRepository.empty("c", "s"),
-        Decisions(("read_task_history", {"message_ids": ["foreign"]})), task_history_reader=forbidden).ask("回顾")
+        Decisions(("read_task_history", {"message_ids": ["foreign"], "part": "question"})),
+        task_history_reader=forbidden).ask("回顾")
+    assert calls == [["foreign"]]
     assert result["status"] == "partial" and result["dynamic_payload"] is None
     assert result["usage"]["model_calls"] == 1
 

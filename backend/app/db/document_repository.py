@@ -41,6 +41,8 @@ class UploadCommand:
     media_type: str
     pdf_pages: int
     model_name: str | None = None
+    upload_mode: str = "replace"
+    replace_document_id: str | None = None
 
 
 def _now() -> datetime:
@@ -55,11 +57,15 @@ def _hash(command: UploadCommand) -> str:
         "model_name": command.model_name,
         "source_sha256": command.source_sha256,
     }
+    if command.upload_mode != "replace" or command.replace_document_id is not None:
+        payload.update(upload_mode=command.upload_mode, replace_document_id=command.replace_document_id)
     return sha256(json.dumps(payload, sort_keys=True, ensure_ascii=False,
                              separators=(",", ":")).encode()).hexdigest()
 
 
 def _validate(command: UploadCommand) -> None:
+    if command.upload_mode not in {"append", "replace"} or (command.upload_mode == "append" and command.replace_document_id):
+        raise DocumentError("invalid_request")
     if command.expected_revision < 0 or not 1 <= len(command.idempotency_key) <= 255:
         raise DocumentError("invalid_request")
     if command.role == "requirement":
@@ -122,11 +128,13 @@ class DocumentRepository:
         try:
             with (self.engine.begin() if owns_transaction else nullcontext(transaction)) as connection:
                 case = connection.execute(select(
-                    cases.c.revision, cases.c.deletion_requested_at,
+                    cases.c.revision, cases.c.deletion_requested_at, cases.c.archived_at,
                 ).where(
                     cases.c.id == command.case_id).with_for_update()).first()
                 if case is None:
                     raise DocumentError("not_found")
+                if case.archived_at is not None:
+                    raise DocumentError("case_archived")
                 if case.deletion_requested_at is not None:
                     raise DocumentError("case_deleting")
                 replay = self._replay(connection, scope, command.idempotency_key,
@@ -165,10 +173,16 @@ class DocumentRepository:
                             raise DocumentError("supplier_conflict")
                         supplier_id = existing["id"]
 
-                retained = [doc for doc in old_docs if not (
-                    doc["role"] == command.role and doc["supplier_id"] == supplier_id
-                )]
-                if len(retained) >= 7:
+                target = command.replace_document_id
+                matching = [doc for doc in old_docs if doc["role"] == command.role and doc["supplier_id"] == supplier_id]
+                if target and not any(doc["id"] == target for doc in matching):
+                    raise DocumentError("replacement_target_changed")
+                if command.upload_mode == "replace" and target is None:
+                    if len(matching) > 1:
+                        raise DocumentError("replacement_target_required")
+                    target = matching[0]["id"] if matching else None
+                retained = [doc for doc in old_docs if doc["id"] != target]
+                if len(retained) >= 20:
                     raise DocumentError("case_file_limit")
                 active_suppliers = {doc["supplier_id"] for doc in retained
                                     if doc["supplier_id"] is not None}

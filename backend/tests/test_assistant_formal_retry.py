@@ -22,6 +22,7 @@ from backend.tests import (
     test_dynamic_workflow,
 )
 from backend.tests.test_assistant_agent import Decisions
+from backend.tests.test_assistant_workflow import run_legacy_review
 from backend.tests.test_dynamic_agent import ScriptProvider, call
 
 ingestion_case = test_document_ingestion.ingestion_case
@@ -33,6 +34,13 @@ class FailLastBatch(ScriptProvider):
         if self.extractions:
             raise ProviderError("rate_limit")
         return super().extract(*args, **kwargs)
+
+
+class UnresolvedRequirements(ScriptProvider):
+    def extract(self, *args, **kwargs):
+        reply = super().extract(*args, **kwargs)
+        reply.tool_calls[0]["args"].update(items=[], criteria=[])
+        return reply
 
 
 class ChatOnOuterRouting(ScriptProvider):
@@ -55,7 +63,8 @@ def test_explicit_retry_keeps_persisted_formal_operation(dynamic_case, operation
     else:
         first = ScriptProvider(decision="propose_checklist", failure=ProviderError("rate_limit"))
     receipt = test_assistant_workflow.send(dynamic_case, "正式审查" if operation == "review" else "整理买方清单")
-    assert test_assistant_workflow.run(dynamic_case, receipt, first).status == "partial"
+    first_run = run_legacy_review if operation == "review" else test_assistant_workflow.run
+    assert first_run(dynamic_case, receipt, first).status == "partial"
     url = f"/api/v1/agent-runs/{receipt['run_id']}"
     with dynamic_case[1].connect() as connection:
         assert connection.scalar(select(dynamic_runs.c.workflow).where(dynamic_runs.c.run_id == receipt["run_id"])) == operation
@@ -89,7 +98,7 @@ def test_retry_after_new_resume_instruction_does_not_revive_old_formal_operation
     retry = client.post(url + "/retry", headers={"Idempotency-Key": "proposal-wait"},
         json={"expected_revision": 3})
     assert retry.status_code == 202, retry.text
-    waiting = ScriptProvider(decision="propose_checklist", proposal_rule="lte")
+    waiting = UnresolvedRequirements(decision="propose_checklist")
     assert test_assistant_workflow.run(dynamic_case, retry.json(), waiting).status == "waiting_user"
     resume = client.post(url + "/resume", headers={"Idempotency-Key": "new-instruction"},
         json={"expected_revision": 3, "content": "先聊一下下一步"})
@@ -113,7 +122,7 @@ def test_retry_after_new_resume_instruction_does_not_revive_old_formal_operation
 
 def test_retry_preserves_formal_operation_registered_after_resume(dynamic_case):
     receipt = test_assistant_workflow.send(dynamic_case, "整理买方清单")
-    waiting = ScriptProvider(decision="propose_checklist", proposal_rule="lte")
+    waiting = UnresolvedRequirements(decision="propose_checklist")
     assert test_assistant_workflow.run(dynamic_case, receipt, waiting).status == "waiting_user"
     url = f"/api/v1/agent-runs/{receipt['run_id']}"
     resume = dynamic_case[0].post(url + "/resume", headers={"Idempotency-Key": "formal-resume"},
@@ -205,7 +214,7 @@ def test_retry_recovers_registered_formal_operation_before_any_result_was_saved(
 def test_formal_retry_revalidates_authority(dynamic_case, tamper, error):
     test_dynamic_workflow.confirm(dynamic_case)
     receipt = test_assistant_workflow.send(dynamic_case, "正式审查")
-    assert test_assistant_workflow.run(dynamic_case, receipt, FailLastBatch()).status == "partial"
+    assert run_legacy_review(dynamic_case, receipt, FailLastBatch()).status == "partial"
     url = f"/api/v1/agent-runs/{receipt['run_id']}"
     retry = dynamic_case[0].post(url + "/retry", headers={"Idempotency-Key": "guard-retry"},
         json={"expected_revision": 3})

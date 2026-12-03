@@ -13,6 +13,35 @@ vi.mock('pdfjs-dist', () => ({ GlobalWorkerOptions: { workerSrc: '' }, getDocume
 
 afterEach(() => { apiRequest.mockReset(); readOriginal.mockReset(); vi.mocked(getDocument).mockReset() })
 
+test('copy excerpt includes the original file, location and exact evidence text', async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined)
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+  apiRequest.mockImplementation((path: string) => {
+    if (path.endsWith('/evidence/cell')) return Promise.resolve({
+      document_id: 'material', page_idx: null, sheet: '报价', cell: 'B6', source_text: '已装内存 16 GB',
+    })
+    if (path.endsWith('/documents')) return Promise.resolve({ documents: [{ id: 'material', original_name: '报价.xlsx' }] })
+    if (path.includes('/original/sheet-window?')) return Promise.resolve({ rows: [] })
+    throw new Error(path)
+  })
+  readOriginal.mockResolvedValue(new Blob(['xlsx bytes']))
+  const wrapper = mount(EvidencePanel, { props: {
+    target: { caseId: 'case-1', snapshotId: 'snapshot-1', evidenceId: 'cell' }, width: 390,
+  } })
+  try {
+    await flushPromises()
+    await wrapper.get('[data-test="copy-excerpt"]').trigger('click')
+    await flushPromises()
+    expect(writeText).toHaveBeenCalledWith('报价.xlsx · 报价!B6\n已装内存 16 GB')
+    expect(wrapper.text()).toContain('已复制摘录')
+  } finally {
+    wrapper.unmount()
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  }
+})
+
 test('XLSX evidence resolves its authorized snapshot and shows exact cell text', async () => {
   apiRequest.mockImplementation((path: string) => {
     if (path.endsWith('/evidence/evidence-1')) return Promise.resolve({
@@ -88,6 +117,12 @@ test('PDF evidence renders only its selected page and changes pages once', async
   await flushPromises()
   expect(getPage).toHaveBeenCalledTimes(2)
   expect(getPage).toHaveBeenLastCalledWith(1)
+  await wrapper.setProps({ target: null, documentTarget: { caseId: 'case-1', snapshotId: 'snapshot-1', documentId: 'doc-2' } })
+  await flushPromises()
+  expect(getPage).toHaveBeenLastCalledWith(1)
+  expect(wrapper.text()).toContain('文件预览')
+  expect(wrapper.find('.evidence-quote').exists()).toBe(false)
+  expect(apiRequest.mock.calls.filter(([path]) => String(path).includes('/evidence/'))).toHaveLength(1)
   wrapper.unmount()
   context.mockRestore()
 })

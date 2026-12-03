@@ -19,6 +19,8 @@ class RunStopped(Exception):
 
 
 def quota_stop_message(code: str) -> str | None:
+    if code == "insufficient_balance":
+        return "模型服务账户余额不足，本次请求被拒绝。请补充余额后明确重新处理；系统未自动重试。"
     if code == "input_budget":
         return "本次处理已达到配置的累计输入用量上限。已完成的处理保留，请调整任务用量限额后重新处理。"
     if code == "output_budget":

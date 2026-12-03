@@ -140,12 +140,60 @@ def test_proposal_reads_only_buyer_sources_and_keeps_server_stable_ids():
     assert proposed == again["payload"]["definition"]
 
 
+@pytest.mark.parametrize("quote, expected", [
+    ("苹果 数量不低于 10箱", "completed"),
+    ("苹果 数量不低于：10箱", "partial"),
+    ("10箱", "partial"),
+])
+def test_proposal_uses_cell_order_and_preserves_complete_unmodified_source(quote, expected):
+    from dataclasses import replace
+
+    buyer = repository().documents[0]
+    blocks = (
+        EvidenceBlock("left", buyer.document_id, "苹果 数量不低于", sheet="资料", cell="A1"),
+        EvidenceBlock("right", buyer.document_id, "10箱", sheet="资料", cell="B1"),
+    )
+    buyer = replace(buyer, parsed=replace(buyer.parsed, blocks=blocks))
+    repo = EvidenceRepository("proposal-row", 1, [buyer])
+
+    class RowProposal(ScriptProvider):
+        def extract(self, messages, schema, **options):
+            evidence = json.loads(messages[-1].content)["evidence"]
+            return call(schema["function"]["name"], {
+                "items": [{"item_id": "local-item", "name": "苹果"}],
+                "criteria": [{"criterion_id": "local-metric", "item_id": "local-item", "name": "数量",
+                    "rule": {"type": "numeric", "operator": "gte", "value": "10", "unit": "箱"},
+                    "source": {"kind": "document_extracted", "context": {
+                        "evidence_refs": [b["evidence_id"] for b in reversed(evidence)], "quote": quote}}}],
+            })
+
+    result = agent(repo, RowProposal(decision="propose_checklist")).ask("整理候选", operation="propose_checklist")
+    assert result["status"] == expected, result["error"]
+    if expected == "completed":
+        assert result["payload"]["definition"]["criteria"][0]["source"]["context"]["quote"] == quote
+    else:
+        assert result["error"] == "proposal_source"
+        assert result["payload"]["definition"] is None
+
+
 def test_wrong_document_threshold_is_a_candidate_needing_resolution():
     result = agent(repository(), ScriptProvider(decision="propose_checklist", proposal_rule="lte")).ask(
         "生成候选", operation="propose_checklist")
-    assert result["status"] == "waiting_user"
+    assert result["status"] == "completed"
     assert result["payload"]["needs_resolution"]
     assert not result["payload"].get("confirmed", False)
+
+
+def test_proposal_with_incomplete_buyer_coverage_still_waits():
+    from dataclasses import replace
+
+    buyer = repository().documents[0]
+    buyer = replace(buyer, parsed=replace(buyer.parsed, status="partial", coverage_issues=("unreadable",)))
+    repo = EvidenceRepository("partial-buyer", 1, [buyer])
+    result = agent(repo, ScriptProvider(decision="propose_checklist")).ask("整理候选", operation="propose_checklist")
+    assert result["status"] == "waiting_user"
+    assert result["payload"]["definition"] is not None
+    assert {"code": "buyer_coverage_incomplete"} in result["payload"]["needs_resolution"]
 
 
 def test_incomplete_parsing_keeps_matrix_and_processing_partial():
@@ -403,7 +451,7 @@ def test_conflicting_proposal_candidates_are_kept_needing_resolution():
             raw["criteria"].append(duplicate)
             return call(schema["function"]["name"], raw)
     result = agent(repository(), Conflict(decision="propose_checklist")).ask("提出候选", operation="propose_checklist")
-    assert result["status"] == "waiting_user"
+    assert result["status"] == "completed"
     assert len(result["payload"]["definition"]["criteria"]) == 2
     assert len({c["criterion_id"] for c in result["payload"]["definition"]["criteria"]}) == 2
     assert result["payload"]["needs_resolution"]
@@ -844,3 +892,24 @@ def test_read_sources_without_old_report_reviews_and_cites_requested_buyer_sourc
     result = agent(repo, provider, rules).ask("读取采购需求依据")
     assert result["status"] == "completed" and len(result["payload"]["checks"]) == 2
     assert source.evidence_id in result["answer"] and source.text in result["answer"]
+
+
+@pytest.mark.parametrize("detail,unknown,repair", [
+    ("tool_schema_const", False, True), ("tool_schema_const", True, False), ("tool_name", False, False),
+])
+def test_provider_validation_failure_retains_usage_and_only_known_schema_errors_repair(detail, unknown, repair):
+    class Rejected(ScriptProvider):
+        def extract(self, messages, schema, **options):
+            if self.extractions == 0:
+                self.extractions += 1
+                exc = ProviderError("invalid_output", detail=detail, outcome_unknown=unknown)
+                exc.usage_metadata = {"input_tokens": 100, "output_tokens": 25, "total_tokens": 125}
+                raise exc
+            return super().extract(messages, schema, **options)
+    provider = Rejected()
+    result = agent(repository(), provider, definition()).ask("审查")
+    assert result["status"] == ("completed" if repair else "partial")
+    assert provider.extractions == (3 if repair else 1)
+    assert result["usage"]["unknown_usage_calls"] == 0
+    assert result["usage"]["actual_input"] == result["usage"]["model_calls"] * 100
+    assert result["usage"]["actual_output"] == result["usage"]["model_calls"] * 25

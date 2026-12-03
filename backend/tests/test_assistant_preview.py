@@ -217,8 +217,8 @@ def test_unsaved_preview_cannot_authorize_formal_review(ingestion_case):
     conversation, _, _ = first_preview(ingestion_case)
     receipt = submit(client, conversation, "正式审查", "formal")
     report = execute_run(engine, receipt["run_id"], receipt["attempt_id"],
-        Decisions(("review_checklist", {}), ("review_checklist", {})), heartbeat_interval_seconds=60)
-    assert report.status == "waiting_user" and report.error_code == "checklist_confirmation_required"
+        Decisions(("review_checklist", {}), ("chat", {"answer": "请使用正式核验入口"})), heartbeat_interval_seconds=60)
+    assert report.status == "completed" and "正式核验" in report.answer_text
     prefix = f"/api/v1/agent-runs/{receipt['run_id']}"
     assert client.get(prefix + "/checks").json()["checks"] == []
     assert client.get(prefix + "/export").status_code == 409

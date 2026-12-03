@@ -1,0 +1,32 @@
+[
+  {
+    "name": "数量",
+    "version": "dynamic-rules-v18",
+    "identity": "3af6f8bd8b0912b7385efcd6ec652477458aee2a60706254efef42830b409d13"
+  },
+  {
+    "name": "采购数量",
+    "version": "dynamic-rules-v18",
+    "identity": "50b9fa84fbbd4669a848dbffb462b2def6d1597e9fac72fb1b6f4e6db970ecae"
+  },
+  {
+    "name": "箱数",
+    "version": "dynamic-rules-v18",
+    "identity": "bfa8d9e15d1304133f33c72385026999e602c4cfbdd3e768769c30d69f467e1c"
+  },
+  {
+    "name": "数量",
+    "version": "dynamic-rules-v19",
+    "identity": "451dcbce7ab9b77aa9b0cbbbb4b2d29388d83e1c17fd0aa424a88168199b3759"
+  },
+  {
+    "name": "采购数量",
+    "version": "dynamic-rules-v19",
+    "identity": "c9237abc73147db5e4d252800c810d96a8c44da14c148809dd3e5911e0e8c334"
+  },
+  {
+    "name": "箱数",
+    "version": "dynamic-rules-v19",
+    "identity": "9c2e1eb27c4c205436d0c8da2b73962a9d7d333743656a5a7bdde2a9bb929a1c"
+  }
+]

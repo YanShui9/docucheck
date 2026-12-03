@@ -32,6 +32,7 @@ from .models import (
     item_binding_versions,
     messages,
     outbox,
+    procurement_assessments,
     run_attempts,
     run_events,
     suppliers,
@@ -214,6 +215,8 @@ class CaseCleanup:
                     document_versions.c.case_id == claim.case_id)):
                 raise CleanupError("cleanup_invariant")
 
+            connection.execute(delete(procurement_assessments).where(
+                procurement_assessments.c.case_id == claim.case_id))
             run_ids = select(agent_runs.c.id).where(
                 agent_runs.c.case_id == claim.case_id)
             attempt_ids = select(run_attempts.c.id).where(
@@ -225,6 +228,7 @@ class CaseCleanup:
                     f"case:{claim.case_id}:upload",
                     f"case:{claim.case_id}:message",
                     f"case:{claim.case_id}:correction",
+                    f"case:{claim.case_id}:assessment",
                 )),
                 (idempotency_records.c.resource_type == "attempt")
                 & idempotency_records.c.resource_id.in_(attempt_ids),

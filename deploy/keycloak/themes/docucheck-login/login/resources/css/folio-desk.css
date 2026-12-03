@@ -1,0 +1,1123 @@
+.folio {
+  --ink-cobalt: #1f4aa0;
+  --ink-teal: #186b86;
+  --ink-ochre: #b8562b;
+  --ink-pine: #1d6f42;
+  --active-ink: #1f4aa0;
+  --paper-sheet: #fffefa;
+  --ease-out-soft: cubic-bezier(0.22, 0.8, 0.24, 1);
+  --seal-fly: 340ms;
+  --seal-ease: cubic-bezier(0.42, 0, 0.18, 1);
+}
+
+/* ==========================================================================
+   强化居中视觉第一锚点：放大并提纯 DocuCheck 品牌标识，压住整页重心
+   ========================================================================== */
+
+.folio .login-header {
+  margin-bottom: 30px;
+}
+
+.folio .brand-mark--hero {
+  display: inline-flex;
+  align-items: center;
+  gap: 11px;
+  margin-bottom: 22px;
+  color: var(--ink-primary);
+}
+
+.folio .brand-emblem {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 9px;
+  background: linear-gradient(155deg, #2553ad 0%, #1d4696 65%, #16387b 100%);
+  color: #fcfbf8;
+  box-shadow:
+    0 2px 6px rgba(29, 70, 150, 0.22),
+    inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  transition: transform 200ms var(--ease-out-soft), box-shadow 200ms ease;
+}
+
+.folio .brand-mark--hero:hover .brand-emblem {
+  transform: translateY(-1px);
+  box-shadow:
+    0 4px 10px rgba(29, 70, 150, 0.26),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.folio .brand-mark--hero .brand-icon {
+  color: #fcfbf8;
+}
+
+.folio .brand-mark--hero .brand-name {
+  font-size: 25px;
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  color: var(--ink-primary);
+}
+
+.folio .login-title {
+  font-size: 23px;
+  margin-bottom: 8px;
+}
+
+.folio .login-subtitle {
+  font-size: 14.5px;
+}
+
+@media (max-width: 480px) {
+  .folio .brand-emblem {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+  }
+
+  .folio .brand-mark--hero .brand-name {
+    font-size: 22px;
+  }
+
+  .folio .login-title {
+    font-size: 21px;
+  }
+}
+
+/* ==========================================================================
+   层级：装饰桌面（z 0）< 登录表单（z 10）< 飞行印章（z 30）
+   ========================================================================== */
+
+.folio .login-shell {
+  position: relative;
+  z-index: 10;
+}
+
+.desk {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  background-color: #f3efe6;
+  transition: background-color 220ms ease;
+}
+
+/* 框内审单大纸页：与外围浅亚麻桌边形成克制的空间纵深 */
+.desk-sheet {
+  position: absolute;
+  inset: 28px;
+  border-radius: 2px;
+  background-color: #fcfbf8;
+  box-shadow:
+    0 1px 3px rgba(25, 35, 56, 0.045),
+    0 12px 32px -18px rgba(25, 35, 56, 0.14);
+  overflow: hidden;
+  pointer-events: none;
+  transition: background-color 220ms ease, box-shadow 220ms ease;
+}
+
+.desk-pattern {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 1;
+  transition: opacity 220ms ease;
+}
+
+/* 草稿横线账簿纸（32px 柔和水平横线 + 左侧极淡暖赭页边双竖线） */
+.desk-pattern {
+  background-image:
+    linear-gradient(to right, transparent 48px, rgba(184, 86, 43, 0.2) 48px, rgba(184, 86, 43, 0.2) 49px, transparent 49px, transparent 52px, rgba(184, 86, 43, 0.1) 52px, rgba(184, 86, 43, 0.1) 53px, transparent 53px),
+    repeating-linear-gradient(
+      to bottom,
+      transparent 0 31px,
+      rgba(29, 70, 150, 0.068) 31px 32px
+    );
+  background-position: 0 0, 0 22px;
+}
+
+/* 横线稿纸左侧极轻行号刻度 */
+.desk-margin-ticks {
+  position: absolute;
+  top: 44px;
+  left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 112px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.06em;
+  color: rgba(29, 70, 150, 0.28);
+  pointer-events: none;
+}
+
+/* 中央登录区超宽多段羽化留白：让横线由外向内如晨雾般自然淡入暖纸，无生硬椭圆边界 */
+.desk-center-veil {
+  position: absolute;
+  left: 50%;
+  top: 47%;
+  width: min(740px, 96vw);
+  height: min(760px, 96vh);
+  transform: translate(-50%, -50%);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(252, 251, 248, 0.96) 24%,
+    rgba(252, 251, 248, 0.88) 38%,
+    rgba(252, 251, 248, 0.64) 54%,
+    rgba(252, 251, 248, 0.3) 72%,
+    rgba(252, 251, 248, 0.08) 86%,
+    rgba(252, 251, 248, 0) 100%
+  );
+  pointer-events: none;
+}
+
+/* 右侧采购核验单底部的柔和纸光晕：轻柔淡化清单边缘处的底纸横线，消除横线交界打架感 */
+.desk-slip-veil {
+  display: none;
+  position: absolute;
+  right: max(-30px, calc(50% - 624px));
+  top: calc(50% - 332px);
+  width: 440px;
+  height: 520px;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(252, 251, 248, 0.72) 28%,
+    rgba(252, 251, 248, 0.42) 55%,
+    rgba(252, 251, 248, 0.12) 78%,
+    rgba(252, 251, 248, 0) 100%
+  );
+  pointer-events: none;
+}
+
+.desk-defs {
+  position: absolute;
+  width: 0;
+  height: 0;
+}
+
+/* 出版物边框：极淡细线 + 四角裁切标 + 顶部套准标 + 右上四色标 */
+.desk-frame {
+  position: absolute;
+  inset: 28px;
+  border: 1px solid rgba(29, 70, 150, 0.1);
+  pointer-events: none;
+}
+
+/* 右下角清晰可辨的「清空印章」胶囊按钮（桌面互动模式显示，醒目但不抢主视觉） */
+.clear-bar {
+  position: absolute;
+  bottom: 44px;
+  right: 50px;
+  z-index: 4;
+  display: none;
+  align-items: center;
+  pointer-events: none;
+}
+
+.clear-bar-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 15px;
+  border: 1px solid #d7d2c6;
+  border-radius: 999px;
+  background-color: rgba(255, 254, 250, 0.96);
+  box-shadow: 0 2px 10px rgba(25, 35, 56, 0.06);
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  color: #465063;
+  cursor: pointer;
+  opacity: 0.92;
+  transition:
+    color 160ms ease,
+    border-color 160ms ease,
+    background-color 160ms ease,
+    box-shadow 160ms ease,
+    transform 160ms var(--ease-out-soft),
+    opacity 160ms ease;
+}
+
+.clear-bar[data-has-stamps="true"] .clear-bar-btn {
+  opacity: 1;
+  border-color: rgba(29, 70, 150, 0.36);
+  color: #1d4696;
+  background-color: #ffffff;
+  box-shadow: 0 4px 14px rgba(29, 70, 150, 0.1);
+}
+
+.clear-bar-btn:hover {
+  opacity: 1;
+  border-color: #295bc2;
+  color: #1d4696;
+  background-color: #f3f7fe;
+  box-shadow: 0 4px 14px rgba(29, 70, 150, 0.12);
+  transform: translateY(-1px);
+}
+
+.clear-bar-btn:active {
+  transform: translateY(0) scale(0.98);
+}
+
+.crop {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-color: rgba(25, 35, 56, 0.34);
+  border-style: solid;
+  border-width: 0;
+}
+
+.crop--tl { top: -19px; left: -19px; border-right-width: 1px; border-bottom-width: 1px; }
+.crop--tr { top: -19px; right: -19px; border-left-width: 1px; border-bottom-width: 1px; }
+.crop--bl { bottom: -19px; left: -19px; border-right-width: 1px; border-top-width: 1px; }
+.crop--br { bottom: -19px; right: -19px; border-left-width: 1px; border-top-width: 1px; }
+
+.register-mark {
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  margin-left: -11px;
+  color: rgba(25, 35, 56, 0.3);
+  background-color: var(--bg-page);
+}
+
+/* 右上角四色色标：平时安静退隐，悬停显色切换印泥 */
+.color-bar {
+  position: absolute;
+  top: -9px;
+  right: 40px;
+  display: none;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px 3px 6px;
+  background-color: var(--bg-page);
+  opacity: 0.68;
+  pointer-events: none;
+  transition: opacity 200ms ease;
+}
+
+.color-bar:hover {
+  opacity: 1;
+}
+
+.color-swatch {
+  display: block;
+  width: 9px;
+  height: 9px;
+  padding: 0;
+  border: 0;
+  border-radius: 1.5px;
+  background-color: var(--swatch);
+  opacity: 0.72;
+  cursor: pointer;
+  transition: transform 150ms var(--ease-out-soft), opacity 150ms ease, box-shadow 150ms ease;
+}
+
+.color-swatch[data-ink-color="cobalt"] { --swatch: #1d4696; }
+.color-swatch[data-ink-color="teal"] { --swatch: #186b86; }
+.color-swatch[data-ink-color="ochre"] { --swatch: #b8562b; }
+.color-swatch[data-ink-color="pine"] { --swatch: #1d6f42; }
+
+.color-swatch:hover {
+  opacity: 1;
+  transform: scale(1.22);
+}
+
+.color-swatch[data-active="true"] {
+  opacity: 1;
+  transform: scale(1.18);
+  box-shadow: 0 0 0 1.5px var(--bg-page), 0 0 0 2.6px var(--swatch);
+}
+
+.color-bar-label {
+  margin-left: 3px;
+  font-size: 10.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+  transition: color 180ms ease;
+}
+
+/* 桌面互动美术层：宽屏精确指针设备显示 */
+.desk-art {
+  position: absolute;
+  inset: 0;
+  display: none;
+  pointer-events: none;
+}
+
+.still-life,
+.slip-stack {
+  pointer-events: auto;
+}
+
+.seal {
+  display: none;
+}
+
+@media (min-width: 1160px) and (min-height: 660px) and (pointer: fine) {
+  .desk-art,
+  .desk-slip-veil,
+  .seal {
+    display: block;
+  }
+
+  .clear-bar {
+    display: inline-flex;
+    pointer-events: auto;
+  }
+
+  .color-bar {
+    display: inline-flex;
+    pointer-events: auto;
+  }
+
+  .folio .login-shell {
+    pointer-events: none;
+  }
+
+  .folio .login-column {
+    pointer-events: auto;
+  }
+
+  .desk {
+    pointer-events: auto;
+    cursor: default;
+  }
+
+  .desk[data-stampable="true"] {
+    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 28 28'%3E%3Ccircle cx='14' cy='14' r='9.5' fill='none' stroke='%231d4696' stroke-width='1.2' stroke-dasharray='2.5 2'/%3E%3Cpath d='M14 9v10M9 14h10' stroke='%231d4696' stroke-width='1'/%3E%3C/svg%3E") 14 14, crosshair;
+  }
+}
+
+/* ==========================================================================
+   左下静物：退让半度甘当配角（默认微柔，悬停或盖章时提亮，输入时进一步退让）
+   ========================================================================== */
+
+.still-life {
+  position: absolute;
+  left: max(36px, calc(50% - 552px));
+  top: calc(50% + 74px);
+  width: 242px;
+  height: 178px;
+  opacity: 0.84;
+  transition: opacity 260ms ease;
+}
+
+.still-life:hover,
+.folio[data-desk-active="stamp"] .still-life {
+  opacity: 1;
+}
+
+.folio[data-form-focus="true"] .still-life:not(:hover) {
+  opacity: 0.7;
+}
+
+.ink-lid-btn {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 92px;
+  height: 92px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  transform: rotate(var(--lid-rot, -14deg));
+  transition: transform 280ms var(--ease-out-soft);
+}
+
+.ink-lid-btn:hover {
+  transform: rotate(calc(var(--lid-rot, -14deg) + 8deg)) translateY(-1px);
+}
+
+.ink-lid {
+  display: block;
+  filter: drop-shadow(0 5px 8px rgba(25, 35, 56, 0.085));
+}
+
+.ink-lid-glyph {
+  font-family: var(--font-display);
+  font-size: 15px;
+  fill: #fcfbf8;
+}
+
+.ink-pad {
+  position: absolute;
+  left: 58px;
+  top: 30px;
+  width: 106px;
+  height: 106px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+  filter: drop-shadow(0 6px 10px rgba(25, 35, 56, 0.11));
+  transition: transform 220ms var(--ease-out-soft), filter 220ms ease;
+}
+
+.ink-pad svg {
+  display: block;
+}
+
+.ink-pad:hover {
+  transform: translateY(-2px);
+}
+
+/* 墨色渐淡时，印泥盒外缘轻现一圈克制的引导虚环，提示可蘸墨 */
+.ink-pad::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+  border: 1px dashed var(--ink-ochre);
+  opacity: 0;
+  transform: scale(0.95);
+  pointer-events: none;
+  transition: opacity 260ms ease, transform 260ms var(--ease-out-soft);
+}
+
+.ink-pad[data-low="true"]::after {
+  opacity: 0.48;
+  transform: scale(1);
+}
+
+.ink-dimple {
+  opacity: 0;
+}
+
+.ink-pad[data-dipped="true"] .ink-dimple {
+  animation: folio-dimple 1200ms ease-out both;
+}
+
+@keyframes folio-dimple {
+  0% { opacity: 0.55; }
+  100% { opacity: 0; }
+}
+
+.seal-home {
+  position: absolute;
+  left: 174px;
+  top: 22px;
+  width: 64px;
+  height: 64px;
+  pointer-events: none;
+}
+
+.desk-hint {
+  position: absolute;
+  left: 60px;
+  top: 152px;
+  margin: 0;
+  white-space: nowrap;
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+  transition: color 240ms ease;
+  pointer-events: none;
+}
+
+.desk-hint[data-tone="low"] {
+  color: var(--ink-ochre);
+}
+
+/* ==========================================================================
+   右侧采购核验单（字号与尺寸适度放大提清，默认 0.93 保持清晰易读但不抢中央重心）
+   ========================================================================== */
+
+.slip-stack {
+  position: absolute;
+  right: max(28px, calc(50% - 566px));
+  top: calc(50% - 266px);
+  width: 288px;
+  transform: rotate(1.4deg);
+  cursor: default;
+  opacity: 0.93;
+  transition: opacity 260ms ease;
+}
+
+.slip-stack:hover,
+.folio[data-form-focus="true"] .slip-stack,
+.folio[data-slip-awake="true"] .slip-stack {
+  opacity: 1;
+}
+
+.slip {
+  position: relative;
+  background-color: var(--paper-sheet);
+  border: 1px solid rgba(25, 35, 56, 0.11);
+  border-radius: 2px;
+  box-shadow:
+    0 2px 6px rgba(25, 35, 56, 0.065),
+    0 16px 34px -14px rgba(25, 35, 56, 0.2);
+}
+
+.slip--under {
+  position: absolute;
+  inset: 0;
+  transform: translate(-10px, 9px) rotate(-3.6deg);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 27px,
+    rgba(29, 70, 150, 0.07) 27px 28px
+  );
+  transition: transform 280ms var(--ease-out-soft);
+}
+
+/* 悬停核验单时，底层第二页微微探出一角原文坐标，让两张纸产生真实层叠互动 */
+.slip-stack:hover .slip--under {
+  transform: translate(-14px, 12px) rotate(-4.5deg);
+}
+
+.slip-under-peek {
+  position: absolute;
+  top: 7px;
+  right: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.04em;
+  color: rgba(24, 107, 134, 0.62);
+  opacity: 0;
+  transition: opacity 240ms ease;
+}
+
+.slip-stack:hover .slip-under-peek {
+  opacity: 1;
+}
+
+.slip--main {
+  padding: 26px 24px 30px;
+}
+
+/* 右上折角 */
+.slip--main::after {
+  content: "";
+  position: absolute;
+  top: -1px;
+  right: -1px;
+  width: 18px;
+  height: 18px;
+  background: linear-gradient(225deg, var(--bg-page) 50%, #ebe5d8 50%, #f6f2e9 100%);
+  box-shadow: -1px 1px 2px rgba(25, 35, 56, 0.08);
+  transition: width 260ms var(--ease-out-soft), height 260ms var(--ease-out-soft);
+}
+
+.slip--main:hover::after {
+  width: 28px;
+  height: 28px;
+}
+
+/* 青黛和纸胶带 */
+.slip-tape {
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  width: 78px;
+  height: 22px;
+  margin-left: -39px;
+  background-color: rgba(24, 107, 134, 0.16);
+  transform: rotate(-3deg);
+  clip-path: polygon(
+    0 8%, 4% 0, 8% 10%, 12% 0, 88% 0, 92% 9%, 96% 0, 100% 7%,
+    100% 93%, 96% 100%, 92% 90%, 88% 100%, 12% 100%, 8% 91%, 4% 100%, 0 92%
+  );
+}
+
+.slip-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(25, 35, 56, 0.72);
+  box-shadow: 0 3px 0 -2px rgba(25, 35, 56, 0.28);
+}
+
+.slip-title {
+  font-size: 17px;
+  letter-spacing: 0.12em;
+  color: var(--ink-primary);
+}
+
+.slip-no {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11.5px;
+  letter-spacing: 0.06em;
+  color: var(--ink-muted);
+}
+
+.slip-sub {
+  margin: 10px 0 6px;
+  font-size: 13px;
+  color: var(--ink-muted);
+  letter-spacing: 0.03em;
+}
+
+.slip-rows {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* 账簿式暖赭双竖线 */
+.slip-rows::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 23px;
+  width: 3px;
+  border-left: 1px solid rgba(184, 86, 43, 0.28);
+  border-right: 1px solid rgba(184, 86, 43, 0.28);
+}
+
+.slip-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 16px 70px 1fr;
+  align-items: center;
+  column-gap: 14px;
+  height: 44px;
+  border-bottom: 1px solid rgba(29, 70, 150, 0.1);
+  font-size: 14px;
+}
+
+.slip-row--interactive {
+  cursor: pointer;
+  border-radius: 3px;
+  transition: background-color 160ms ease;
+}
+
+.slip-row--interactive:hover {
+  background-color: rgba(184, 86, 43, 0.055);
+}
+
+.slip-row--interactive[data-done="true"]:hover {
+  background-color: rgba(29, 111, 66, 0.055);
+}
+
+/* 当前正在填写的行：左侧钴蓝笔尖标记 */
+.slip-row::before {
+  content: "";
+  position: absolute;
+  left: -12px;
+  top: 12px;
+  bottom: 12px;
+  width: 2px;
+  border-radius: 1px;
+  background-color: var(--ink-cobalt);
+  transform: scaleY(0);
+  transition: transform 220ms var(--ease-out-soft);
+}
+
+.slip-row[data-active="true"]::before {
+  transform: scaleY(1);
+}
+
+.slip-box {
+  position: relative;
+  width: 14px;
+  height: 14px;
+  border: 1px solid rgba(25, 35, 56, 0.4);
+  border-radius: 2px;
+}
+
+.slip-box--query {
+  border-style: dashed;
+  border-color: rgba(184, 86, 43, 0.72);
+  color: var(--ink-ochre);
+  font-size: 10.5px;
+  line-height: 12px;
+  text-align: center;
+  transition: border-color 180ms ease, border-style 180ms ease;
+}
+
+.slip-row[data-row="review"][data-done="true"] .slip-box--query {
+  border-style: solid;
+  border-color: rgba(29, 111, 66, 0.56);
+}
+
+.slip-row[data-row="review"][data-done="true"] .slip-query-glyph {
+  opacity: 0;
+}
+
+.slip-row[data-row="review"][data-done="true"] .slip-check path {
+  stroke: var(--ink-pine);
+}
+
+.slip-check {
+  position: absolute;
+  left: -1px;
+  top: -6px;
+  overflow: visible;
+}
+
+.slip-check path {
+  fill: none;
+  stroke: var(--ink-cobalt);
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset 380ms var(--ease-out-soft);
+}
+
+.slip-row[data-tone="teal"] .slip-check path {
+  stroke: var(--ink-teal);
+}
+
+.slip-row[data-done="true"] .slip-check path {
+  stroke-dashoffset: 0;
+}
+
+.slip-key {
+  color: var(--ink-secondary);
+  letter-spacing: 0.04em;
+}
+
+.slip-val {
+  justify-self: end;
+  color: var(--ink-placeholder);
+  font-size: 13px;
+  letter-spacing: 0.03em;
+  transition: color 200ms ease;
+}
+
+.slip-row[data-done="true"] .slip-val {
+  color: var(--ink-primary);
+}
+
+.slip-row[data-tone="teal"] .slip-val {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--ink-teal);
+}
+
+.slip-row[data-tone="warm"] .slip-val {
+  color: var(--ink-ochre);
+}
+
+.slip-row[data-row="review"][data-done="true"] .slip-val {
+  color: var(--ink-pine);
+}
+
+.slip-row[data-reveal="true"] .slip-val {
+  color: var(--ink-teal);
+}
+
+/* 报错圈注：暖赭手绘椭圆，逐笔画出 */
+.slip-circle {
+  position: absolute;
+  left: 14px;
+  top: 0;
+  width: calc(100% - 6px);
+  height: 42px;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 120ms ease 400ms;
+}
+
+.slip-circle path {
+  fill: none;
+  stroke: var(--ink-ochre);
+  stroke-opacity: 0.85;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  transition: stroke-dashoffset 520ms var(--ease-out-soft);
+}
+
+.slip-row[data-flag="true"] .slip-circle {
+  opacity: 1;
+  transition-delay: 0ms;
+}
+
+.slip-row[data-flag="true"] .slip-circle path {
+  stroke-dashoffset: 0;
+}
+
+/* 原文微批注（点击「交期口径」显示，与报错提示共用单行预留区不挤高核验单） */
+.slip-quote {
+  position: relative;
+  height: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-pine);
+  opacity: 0;
+  transition: height 200ms var(--ease-out-soft), opacity 200ms ease, margin 200ms ease;
+}
+
+.slip-quote[data-open="true"] {
+  height: 20px;
+  margin-top: 6px;
+  opacity: 1;
+}
+
+.slip-note {
+  height: 20px;
+  margin: 6px 0 0;
+  font-size: 13px;
+  letter-spacing: 0.06em;
+  color: var(--ink-ochre);
+  opacity: 0;
+  transform: translateX(-4px) rotate(-2deg);
+  transition: opacity 260ms ease, transform 260ms var(--ease-out-soft);
+}
+
+.slip--main[data-state="error"] .slip-note {
+  opacity: 1;
+  transform: translateX(0) rotate(-2deg);
+}
+
+/* 底部核验人手写签名栏 */
+.slip-foot {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+  margin-right: 88px;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.slip-line {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  border-bottom: 1px solid rgba(25, 35, 56, 0.4);
+  margin-bottom: 3px;
+}
+
+.slip-signature {
+  position: absolute;
+  left: 2px;
+  right: 0;
+  bottom: 1px;
+  font-family: var(--font-display);
+  font-size: 13.5px;
+  line-height: 1.2;
+  color: var(--ink-cobalt);
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transform: rotate(-2.5deg);
+  transform-origin: left bottom;
+  opacity: 0;
+  transition: opacity 220ms ease, transform 220ms var(--ease-out-soft);
+}
+
+.slip-signature[data-filled="true"] {
+  opacity: 0.88;
+}
+
+/* 盖章处：一半在核验单上，一半探出纸边；可点击试盖，且成功骑缝章直接挂在内部绝不脱位 */
+.slip-spot {
+  position: absolute;
+  right: 20px;
+  bottom: -38px;
+  width: 84px;
+  height: 84px;
+  padding: 20px 0 0;
+  border: 1px dashed rgba(29, 70, 150, 0.34);
+  border-radius: 50%;
+  background: transparent;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  font-size: 11px;
+  letter-spacing: 0.12em;
+  color: var(--ink-muted);
+  cursor: pointer;
+  transition: border-color 180ms ease, color 180ms ease;
+}
+
+.slip-spot:hover {
+  border-color: rgba(41, 91, 194, 0.65);
+  color: var(--ink-cobalt);
+}
+
+.slip-spot-label {
+  transition: opacity 220ms ease;
+  pointer-events: none;
+}
+
+.slip-spot[data-stamped="true"] {
+  border-color: transparent;
+}
+
+.slip-spot[data-stamped="true"] .slip-spot-label {
+  opacity: 0;
+}
+
+.slip-seal-slot {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.slip-seal-slot .imprint {
+  left: 50%;
+  top: 50%;
+}
+
+/* 加载校对尺（单次 850ms） */
+.slip-ruler {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 88px;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, transparent, rgba(41, 91, 194, 0.55) 18%, rgba(41, 91, 194, 0.55) 82%, transparent);
+  box-shadow: 0 0 10px rgba(41, 91, 194, 0.25);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.slip--main[data-state="loading"] .slip-ruler {
+  animation: folio-ruler 850ms var(--ease-productive) both;
+}
+
+@keyframes folio-ruler {
+  0% { opacity: 0; transform: translateY(0); }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(172px); }
+}
+
+.slip--main[data-shake="true"] {
+  animation: folio-nudge 320ms ease-out;
+}
+
+@keyframes folio-nudge {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-4px); }
+  55% { transform: translateX(3px); }
+  80% { transform: translateX(-1px); }
+}
+
+/* ==========================================================================
+   印迹层与飞行印章
+   ========================================================================== */
+
+.imprint-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  mix-blend-mode: multiply;
+}
+
+.imprint {
+  position: absolute;
+  left: 0;
+  top: 0;
+  color: var(--imprint-color, var(--active-ink));
+  opacity: var(--ink);
+  transform: translate(-50%, -50%) rotate(var(--rot));
+  animation: folio-imprint-in 120ms ease-out;
+  transition: opacity 520ms ease;
+}
+
+.imprint svg {
+  display: block;
+  overflow: visible;
+}
+
+.imprint text {
+  font-family: var(--font-display);
+}
+
+.imprint[data-fading="true"] {
+  opacity: 0;
+}
+
+@keyframes folio-imprint-in {
+  from { opacity: 0; }
+  to { opacity: var(--ink); }
+}
+
+.seal {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 30;
+  width: 64px;
+  height: 64px;
+  pointer-events: none;
+  transform: translate3d(var(--x, -200px), var(--y, -200px), 0);
+  transition: transform var(--seal-fly) var(--seal-ease);
+}
+
+.seal[data-animate="false"] {
+  transition: none;
+}
+
+.seal-body {
+  position: relative;
+  display: block;
+  transition: transform 110ms var(--ease-out-soft);
+}
+
+.seal-shadow {
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(25, 35, 56, 0.3), rgba(25, 35, 56, 0.12) 70%, transparent);
+  transform: translate(3px, 6px);
+  transition: transform 150ms var(--ease-out-soft), opacity 150ms ease;
+}
+
+.seal[data-phase="ready"] .seal-body {
+  transform: translateY(-3px) scale(1.05);
+}
+
+.seal[data-phase="ready"] .seal-shadow {
+  transform: translate(7px, 11px) scale(1.06);
+  opacity: 0.75;
+}
+
+.seal[data-phase="lift"] .seal-body {
+  transform: translateY(-8px) scale(1.14);
+}
+
+.seal[data-phase="lift"] .seal-shadow {
+  transform: translate(16px, 22px) scale(1.16);
+  opacity: 0.45;
+}
+
+.seal[data-phase="press"] .seal-body {
+  transform: scale(0.95);
+}
+
+.seal[data-phase="press"] .seal-shadow {
+  transform: translate(1px, 2px) scale(0.94);
+  opacity: 0.95;
+}
+
+@media (max-width: 480px) {
+  .desk-frame,
+  .desk-sheet {
+    inset: 12px;
+  }
+
+  .crop,
+  .color-bar,
+  .clear-bar,
+  .desk-margin-ticks,
+  .register-mark {
+    display: none;
+  }
+}

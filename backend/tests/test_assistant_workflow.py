@@ -1,6 +1,7 @@
 """Assistant uses the durable Run envelope, including an explicit empty snapshot."""
 
 from copy import deepcopy
+from unittest.mock import patch
 
 import pytest
 from sqlalchemy import func, select, update
@@ -25,6 +26,17 @@ def send(case, content, key="assistant"):
 
 def run(case, receipt, provider):
     return execute_run(case[1], receipt["run_id"], receipt["attempt_id"], provider, heartbeat_interval_seconds=60)
+
+
+def run_legacy_review(case, receipt, provider):
+    """Seed a pre-upgrade registered review; new chat must not grant this authority."""
+    from backend.app.agent.assistant import AssistantAgent
+
+    ask = AssistantAgent.ask
+    def legacy_ask(agent, question, **kwargs):
+        return ask(agent, question, formal_operation="review")
+    with patch.object(AssistantAgent, "ask", legacy_ask):
+        return run(case, receipt, provider)
 
 
 def test_empty_case_chat_api_history_and_nonformal_exports(ingestion_case):
@@ -114,22 +126,22 @@ def test_empty_chat_user_defined_candidate_explicit_save_confirm_then_review_wai
     assert confirmed.status_code == 200, confirmed.text
     request = client.post(f"/api/v1/conversations/{conv}/messages", headers={"Idempotency-Key": "review-empty"},
         json={"content": "正式审查", "operation": "assistant", "expected_revision": 0}).json()
-    report = execute_run(engine, request["run_id"], request["attempt_id"], Decisions(("review_checklist", {}), ("review_checklist", {})), heartbeat_interval_seconds=60)
-    assert report.status == "waiting_user", report
+    report = execute_run(engine, request["run_id"], request["attempt_id"], Decisions(("review_checklist", {}), ("chat", {"answer": "请使用正式核验"})), heartbeat_interval_seconds=60)
+    assert report.status == "completed", report
     result = client.get(f"/api/v1/agent-runs/{request['run_id']}/assistant-result")
     assert result.status_code == 200, result.text
-    assert "供应商" in report.answer_text
+    assert "正式核验" in report.answer_text
     assert client.get(f"/api/v1/agent-runs/{request['run_id']}/checks").json()["checks"] == []
 
 
-def test_assistant_formal_review_preserves_dynamic_validation_and_shared_usage(dynamic_case):
+def test_legacy_assistant_formal_review_preserves_dynamic_validation_and_shared_usage(dynamic_case):
     from backend.app.db.models import assistant_runs, dynamic_runs
 
     confirmed, _ = test_dynamic_workflow.confirm(dynamic_case)
     receipt = send(dynamic_case, "按确认指标正式审查")
-    report = run(dynamic_case, receipt, ScriptProvider())
+    report = run_legacy_review(dynamic_case, receipt, ScriptProvider())
     assert report.status == "completed", report
-    assert report.model_calls == 4  # routing + dynamic decision + two supplier batches
+    assert report.model_calls == 3  # Registered operation + dynamic decision + two supplier batches.
     url = f"/api/v1/agent-runs/{receipt['run_id']}"
     result = dynamic_case[0].get(url + "/assistant-result")
     assert result.status_code == 200, result.text
@@ -152,7 +164,7 @@ def test_assistant_fact_correction_keeps_chat_report_and_checkpoint_consistent(d
     test_dynamic_workflow.confirm(dynamic_case)
     client, engine, _, _, _ = dynamic_case
     receipt = send(dynamic_case, "审查苹果的数量")
-    assert run(dynamic_case, receipt, ScriptProvider()).status == "completed"
+    assert run_legacy_review(dynamic_case, receipt, ScriptProvider()).status == "completed"
     run_id = receipt["run_id"]
     prefix = f"/api/v1/agent-runs/{run_id}"
     before = client.get(prefix + "/assistant-result")
@@ -266,7 +278,7 @@ def test_empty_retry_keeps_one_snapshot_and_real_same_conversation_history(inges
     receipt2 = client.post(url, headers={"Idempotency-Key": "second-message"}, json=body).json()
     provider = Decisions(("chat", {"answer": "已收到本会话前一轮内容。"}))
     execute_run(engine, receipt2["run_id"], receipt2["attempt_id"], provider, heartbeat_interval_seconds=60)
-    assert any(m.type == "ai" and m.content == "你好" for m in provider.messages[0])
+    assert any(m.type == "ai" and m.content == report.answer_text for m in provider.messages[0])
     with engine.connect() as connection:
         assert connection.scalar(select(func.count()).select_from(input_snapshots)) == 1
 

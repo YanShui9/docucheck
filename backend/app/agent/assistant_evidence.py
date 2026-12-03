@@ -4,6 +4,11 @@ import re
 from pydantic import Field, model_validator
 
 from ..criteria.models import Contract
+from ..criteria.validation import (
+    duration_measurements,
+    duration_start_events,
+    money_basis,
+)
 from ..evidence.retrieval import MAX_TEXT_BYTES, _clip
 
 
@@ -63,7 +68,16 @@ def hit_windows(retriever, hits, *, item_id=None):
 
 
 def observed(row):
-    return {key: row.get(key) for key in ("evidence_id", "text", "role", "supplier", "page_idx", "sheet", "cell", "truncated", "start_char", "next_char")}
+    source = {key: row.get(key) for key in ("evidence_id", "text", "role", "supplier", "page_idx", "sheet", "cell", "truncated", "start_char", "next_char")}
+    if (source["role"] == "quote" and re.search(r"税费\s*(?:另议|待确认|待定)", source["text"])
+            and money_basis(source["text"], "")[2] == "unspecified"):
+        source["报价口径"] = "最终含税总额待确认。数量乘单价仅是按报价计算的金额，不能据此称为税前、未税或并非含税。"
+    if source["role"] == "quote" and duration_measurements(source["text"]):
+        source["期限口径"] = {
+            "本段起算事件": duration_start_events(source["text"], normalize_start=True),
+            "说明": "空列表仅表示本段未识别起算事件，需结合已读上下文。起算事件或自然日/工作日口径未核实时，只列原文与待确认项，不据数字大小判超期。",
+        }
+    return source
 
 
 def recorded(row):

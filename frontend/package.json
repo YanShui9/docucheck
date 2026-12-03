@@ -5,19 +5,28 @@
   "type": "module",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
+    "dev:ui-preview": "vite --config vite.ui-preview.config.ts --host 127.0.0.1 --port 15174 --strictPort",
     "build": "vue-tsc --noEmit && vite build",
+    "build:ui-preview": "vue-tsc --noEmit && vite build --config vite.ui-preview.config.ts",
     "test": "vitest run --maxWorkers=1"
   },
   "dependencies": {
+    "class-variance-authority": "0.7.1",
     "keycloak-js": "26.2.4",
+    "markdown-it": "15.0.3",
     "pdfjs-dist": "6.3.289",
-    "vue": "3.5.43"
+    "reka-ui": "2.11.0",
+    "vue": "3.5.43",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
+    "@tailwindcss/vite": "4.3.4",
+    "@types/markdown-it": "14.2.0",
     "@types/node": "24.19.2",
     "@vitejs/plugin-vue": "6.0.9",
     "@vue/test-utils": "2.4.6",
     "jsdom": "26.1.0",
+    "tailwindcss": "4.3.4",
     "typescript": "5.9.3",
     "vite": "8.3.1",
     "vitest": "4.1.11",

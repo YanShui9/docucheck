@@ -99,6 +99,48 @@ def test_v4_unassigned_tail_and_partial_parse_cannot_prove_missing_evidence(chan
                for batch, _, _ in plans["A"])
 
 
+@pytest.mark.parametrize(("changes", "partial", "covered"), [
+    ({}, False, True),
+    ({"B5": "另一家公司"}, False, False),
+    ({"C5": "运费另计"}, False, False),
+    ({"A4": "满100台才生效"}, False, False),
+    ({}, True, False),
+], ids=["identity", "wrong-name", "third-cell", "other-unbound-row", "partial-parse"])
+def test_shared_supplier_footer_counts_only_toward_coverage(changes, partial, covered):
+    items = [{"item_id": "phone", "name": "手机"}, {"item_id": "tablet", "name": "平板"}]
+    definition = ChecklistDefinition.model_validate({"items": items, "criteria": [
+        {"criterion_id": item["item_id"] + "-qty", "item_id": item["item_id"], "name": "数量",
+         "rule": {"type": "numeric", "operator": "eq", "value": "10", "unit": "台"},
+         "source": {"kind": "user_defined", "reason": "买方确认"}}
+        for item in items
+    ]})
+    cells = {"A1": "手机", "B1": "数量10台", "A3": "平板", "B3": "数量10台",
+             "A5": "供应商：", "B5": "甲公司"} | changes
+    blocks = tuple(EvidenceBlock(cell, "quote", text, sheet="报价", cell=cell) for cell, text in cells.items())
+    parsed = ParseResult("quote", "parser", "partial" if partial else "complete", blocks,
+                         total_sheets=1, processed_sheets=("报价",), coverage_issues=("tail_unreadable",) if partial else ())
+    repo = EvidenceRepository("case", 1, [Document("quote", "a" * 64, "quote", "A", None, parsed)],
+                              supplier_names={"A": "甲公司"})
+    by_cell = {block.cell: block.evidence_id for block in repo.blocks}
+    requests = [
+        {"document_id": "quote", "source_sha256": "a" * 64, "parser_version": "parser",
+         "item_id": item["item_id"], "selector": {"kind": "xlsx", "sheet": "报价", "start_row": row,
+                                                 "end_row": row, "start_column": 1, "end_column": 2},
+         "anchor": {"evidence_refs": [by_cell[f"A{row}"]], "quote": item["name"]}, "identifier_class": "category"}
+        for item, row in zip(items, (1, 3), strict=True)
+    ]
+    payload = {"schema_version": 1, "case_id": "case", "snapshot_id": repo.snapshot_id,
+               "checklist_version_id": "confirmed", "checklist_digest": digest(definition.model_dump(mode="json")),
+               "entries": validate_bindings(requests, definition, repo).payload()}
+    frozen = {"version_id": "binding-a", "digest": digest(payload), "payload": payload}
+    plans, complete = review_plan(repo, definition, rule_version=BINDING_RULE_VERSION, item_bindings=frozen)
+    assert complete == {"A": {"phone": covered, "tablet": covered}}
+    old_plans, old_complete = review_plan(repo, definition, rule_version="dynamic-rules-v27", item_bindings=frozen)
+    assert old_complete == {"A": {"phone": False, "tablet": False}}
+    assert [data for _, data, _ in plans["A"]] == [data for _, data, _ in old_plans["A"]]
+    assert [{b["cell"] for b in batch} for batch, _, _ in plans["A"]] == [{"A1", "B1"}, {"A3", "B3"}]
+
+
 def test_v4_manual_requirement_remains_manual_when_processing_is_partial():
     definition, repo, frozen = sample()
     results = evaluate_checklist(definition, [], {"A": False}, snapshot_id=repo.snapshot_id,

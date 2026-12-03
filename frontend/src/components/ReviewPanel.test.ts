@@ -67,6 +67,30 @@ function setup(props: Record<string, unknown> = {}) {
 afterEach(() => { wrappers.splice(0).forEach(w => w.unmount()); vi.restoreAllMocks();
   [apiRequest, downloadRunExport, submitDynamicFactCorrection].forEach(fn => fn.mockReset()) })
 
+test('the attention metric filters the matrix and reset restores the full result set', async () => {
+  setupApi(checksPayload())
+  const wrapper = setup()
+  await flushPromises()
+  await wrapper.get('[data-test="filter-attention"]').trigger('click')
+  expect(wrapper.findAll('.matrix-status').map(cell => cell.text())).toEqual(['处理未完成 · 非正式'])
+  await wrapper.get('[data-test="reset-result-filters"]').trigger('click')
+  expect(wrapper.findAll('.matrix-status')).toHaveLength(2)
+})
+
+test('a correction shortcut selects the fact referenced by the result without submitting a change', async () => {
+  const report = checksPayload()
+  report.checks[0]!.business_status = '不满足'
+  setupApi(report)
+  const wrapper = setup()
+  await flushPromises()
+  expect(wrapper.findAll('[data-test="jump-to-correction"]')).toHaveLength(1)
+  await wrapper.get('[data-test="jump-to-correction"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.get<HTMLSelectElement>('[data-test="fact-select"]').element.value).toBe('fs-1/f-1')
+  expect(wrapper.get<HTMLInputElement>('[data-test="correction-value"]').element.value).toBe('25')
+  expect(submitDynamicFactCorrection).not.toHaveBeenCalled()
+})
+
 test('renders the dynamic matrix grouped by item with supplier display names and statuses', async () => {
   setupApi(checksPayload())
   const wrapper = setup()
@@ -214,7 +238,7 @@ test('a saved correction with failed refresh hides stale conclusions and retries
   expect(wrapper.emitted('correctionSubmitted')?.[0]).toEqual([
     { caseId: 'case-a', runId: 'run-r', snapshotId: 'snap-1' }, expect.any(Promise)])
   setupApi(checksPayload({ payload_digest: 'digest-2' }), factsPayload({ payload_digest: 'digest-2' }))
-  await wrapper.get('.chat-error button').trigger('click')
+  await wrapper.get('.notice-actions button').trigger('click')
   await flushPromises()
   expect(submitDynamicFactCorrection).toHaveBeenCalledTimes(1)
   expect(wrapper.find('.matrix-table').exists()).toBe(true)
@@ -319,7 +343,7 @@ test('retry can read a newer coherent report if another correction followed the 
   await wrapper.get('form').trigger('submit')
   await flushPromises()
   expect(wrapper.text()).toContain('修正已保存')
-  await wrapper.get('.chat-error button').trigger('click')
+  await wrapper.get('.notice-actions button').trigger('click')
   await flushPromises()
   expect(wrapper.find('.matrix-table').exists()).toBe(true)
   expect(submitDynamicFactCorrection).toHaveBeenCalledTimes(1)

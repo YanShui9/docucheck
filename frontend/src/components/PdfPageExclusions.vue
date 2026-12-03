@@ -117,5 +117,5 @@ function stage() {
 </template>
 
 <style scoped>
-.exclusion-source { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; line-height: 1.7; }
+.exclusion-source { white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--text-sm); line-height: 1.7; }
 </style>

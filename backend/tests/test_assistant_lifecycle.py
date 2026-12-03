@@ -14,7 +14,7 @@ from backend.app.db.run_executor import execute_run
 from backend.app.db.run_repository import RepositoryError, RunRepository
 from backend.tests import test_document_ingestion, test_dynamic_workflow
 from backend.tests.test_assistant_agent import Decisions
-from backend.tests.test_assistant_workflow import run, send
+from backend.tests.test_assistant_workflow import run_legacy_review, send
 from backend.tests.test_dynamic_agent import ScriptProvider
 
 ingestion_case = test_document_ingestion.ingestion_case
@@ -118,9 +118,9 @@ def test_formal_subworkflow_cannot_reset_call_budget(dynamic_case, monkeypatch):
     monkeypatch.setitem(MODE_LIMITS, "standard", limits)
     receipt = send(dynamic_case, "正式审查")
     provider = ScriptProvider()
-    report = run(dynamic_case, receipt, provider)
+    report = run_legacy_review(dynamic_case, receipt, provider)
     assert report.status == "partial" and report.error_code == "model_budget"
-    assert report.model_calls == 2 and provider.extractions == 0
+    assert report.model_calls == 2 and provider.extractions == 1
     checks = dynamic_case[0].get(f"/api/v1/agent-runs/{receipt['run_id']}/checks").json()["checks"]
     assert not any(c["is_formal"] for c in checks)
 

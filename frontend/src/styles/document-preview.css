@@ -1,0 +1,78 @@
+.original-overlay { position: fixed; inset: 0; z-index: 100; background: var(--modal-scrim); animation: original-fade var(--dur-fast) var(--ease-out); }
+.original-modal { position: fixed; z-index: 101; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(1080px, calc(100vw - 64px)); max-height: min(900px, calc(100dvh - 64px)); overflow: auto; overscroll-behavior: contain; border: 1px solid var(--border-subtle); border-radius: var(--radius-lg); background: var(--bg-surface); box-shadow: var(--shadow-raised); outline: none; animation: original-enter var(--dur-base) var(--ease-out); }
+.original-modal .evidence-panel { padding: 0 28px 20px; }
+.original-header { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 12px; padding: 18px 0 16px; border-bottom: 1px solid var(--border-subtle); background: var(--bg-surface); }
+.original-file-icon { display: grid; place-items: center; flex: 0 0 44px; height: 48px; border: 1px solid var(--accent-ring); border-radius: 12px; color: var(--accent); background: var(--accent-tint); font-size: var(--text-sm); font-weight: 700; letter-spacing: .5px; }
+.original-heading { min-width: 0; flex: 1; }
+.original-heading > span { display: flex; align-items: center; gap: 8px; color: var(--ink-muted); font-size: var(--text-sm); }
+.original-heading h2 { margin: 4px 0 0; overflow-wrap: anywhere; color: var(--ink-primary); font-size: var(--text-heading); font-weight: 650; line-height: 1.45; }
+.original-readonly { color: var(--ink-muted); font-size: var(--text-sm); }
+.original-readonly::before { content: '· '; }
+.original-close { display: grid; place-items: center; flex: 0 0 36px; height: 36px; align-self: flex-start; border: 1px solid transparent; border-radius: 10px; background: #f5f7fa; color: var(--ink-muted); font-size: 25px; line-height: 1; cursor: pointer; }
+.original-close:hover { color: var(--accent); background: var(--accent-tint); }
+.original-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px 0; }
+.original-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.original-copy-status { color: var(--ink-muted); font-size: var(--text-sm); }
+.original-toolbar .button { margin: 0; padding: 7px 10px; font-size: var(--text-sm); }
+.original-location { color: var(--ink-secondary); font-size: var(--text-sm); font-weight: 550; }
+.original-location > span { color: var(--ink-muted); font-weight: 400; }
+.original-citation { margin-bottom: 20px; padding: 15px 18px; border: 1px solid var(--border-subtle); border-inline-start: 3px solid var(--accent-ring); border-radius: 4px var(--radius-md) var(--radius-md) 4px; background: var(--bg-canvas); }
+.original-citation > span { color: var(--ink-muted); font-size: var(--text-sm); }
+.original-citation .evidence-quote { margin: 5px 0 0; padding: 0; border: 0; background: none; color: var(--ink-secondary); font-size: var(--text-body); line-height: 1.8; }
+.evidence-panel .sheet-location { margin: 0; padding: 0; gap: 0; overflow: hidden; border: 1px solid var(--border-strong); border-radius: 12px; background: var(--bg-surface); }
+.sheet-location-heading { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 14px 16px; background: var(--bg-table-head); }
+.sheet-location-heading strong { color: var(--ink-secondary); font-size: var(--text-sm); }
+.sheet-location-heading > span { color: var(--ink-muted); font-size: var(--text-sm); }
+.sheet-table-scroll { min-width: 0; overflow: auto; }
+.evidence-panel .sheet-window { display: table; width: 100%; margin: 0; color: var(--ink-secondary); }
+.evidence-panel .sheet-window td { min-width: 150px; padding: 14px 18px; border-color: var(--border-subtle); font-size: var(--text-body); }
+.evidence-panel .sheet-window td small { margin-bottom: 5px; color: var(--ink-muted); font-size: var(--text-sm); }
+.evidence-panel .sheet-window th { border-color: var(--border-subtle); background: var(--bg-table-head); color: var(--ink-muted); }
+.evidence-panel .sheet-cell-target { background: #fff5d7; outline-color: #e8bf57; }
+.original-expand { justify-self: start; margin: 10px 14px; padding: 6px 0; }
+.evidence-panel .page-controls { justify-content: center; margin: 0; padding: 10px 14px; border: 1px solid var(--border-strong); border-bottom: 0; border-radius: 12px 12px 0 0; background: var(--bg-table-head); font-size: var(--text-sm); }
+.evidence-panel .page-controls button { padding: 6px 12px; }
+.evidence-panel .pdf-scroll { border-color: var(--border-strong); border-radius: 0 0 12px 12px; background: var(--bg-subtle); }
+.evidence-panel .pdf-page { margin: 18px auto; }
+.original-verification { margin-top: 18px; color: var(--ink-muted); font-size: var(--text-sm); }
+.original-verification summary { width: fit-content; padding: 5px 0; cursor: pointer; }
+.original-verification > div { padding: 8px 0; overflow-wrap: anywhere; line-height: 1.8; }
+.original-loading { display: flex; justify-content: center; align-items: center; gap: 10px; min-height: 240px; color: var(--ink-muted); }
+.original-loading-icon { width: 16px; height: 16px; border: 2px solid var(--bg-subtle); border-top-color: var(--accent); border-radius: 50%; animation: original-spin 800ms linear infinite; }
+.workbook-preview { overflow: hidden; border: 1px solid var(--border-strong); border-radius: 12px; }
+.workbook-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 12px 16px; background: var(--bg-table-head); color: var(--ink-muted); font-size: var(--text-sm); }
+.workbook-toolbar label { display: flex; align-items: center; gap: 10px; color: var(--ink-secondary); }
+.workbook-toolbar select { max-width: 240px; min-width: 100px; padding: 7px 28px 7px 10px; border: 1px solid var(--border-strong); border-radius: 7px; background: var(--bg-surface); color: var(--ink-secondary); font: inherit; }
+.workbook-scroll { max-height: 480px; overflow: auto; }
+.workbook-grid { width: 100%; border-collapse: separate; border-spacing: 0; color: var(--ink-secondary); font-size: var(--text-sm); }
+.workbook-grid :is(th, td) { padding: 12px 16px; border-right: 1px solid var(--border-subtle); border-bottom: 1px solid var(--border-subtle); text-align: left; }
+.workbook-grid th { background: var(--bg-table-head); color: var(--ink-muted); font-size: var(--text-sm); font-weight: 500; text-align: center; }
+.workbook-grid thead th { position: sticky; top: 0; z-index: 2; }
+.workbook-grid tr > th:first-child { position: sticky; left: 0; z-index: 1; min-width: 36px; }
+.workbook-grid thead > tr > th:first-child { z-index: 3; }
+.workbook-grid td { min-width: 150px; max-width: 400px; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.7; }
+.workbook-grid tbody tr:hover td { background: var(--bg-row-hover); }
+.workbook-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 10px 16px; color: var(--ink-muted); font-size: var(--text-sm); }
+.workbook-pagination { display: flex; align-items: center; gap: 12px; }
+.workbook-pagination button { padding: 5px 0; font-size: var(--text-sm); }
+.document-name { display: block; max-width: 100%; padding: 0; border: 0; background: none; color: inherit; text-align: left; font: inherit; font-weight: 600; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.document-name:hover { color: var(--accent); }
+.document-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; }
+.document-actions .text-button { margin: 0; padding: 4px 0; font-size: var(--text-sm); }
+.document-actions button:first-child { color: var(--accent); }
+@keyframes original-fade { from { opacity: 0; } }
+@keyframes original-enter { from { opacity: 0; transform: translate(-50%, calc(-50% + 10px)) scale(.985); } }
+@keyframes original-spin { to { transform: rotate(360deg); } }
+@media (max-width: 640px) {
+  .original-modal { width: calc(100vw - 20px); max-height: calc(100dvh - 28px); border-radius: 16px; }
+  .original-modal .evidence-panel { padding: 0 16px 16px; }
+  .original-header { gap: 10px; padding: 18px 0 16px; }
+  .original-heading h2 { font-size: var(--text-body); }
+  .original-file-icon { flex-basis: 36px; height: 42px; border-radius: 10px; }
+  .original-close { flex-basis: 34px; height: 34px; }
+  .original-citation { padding: 12px 14px; }
+  .workbook-toolbar select { max-width: 160px; }
+  .workbook-scroll { max-height: min(480px, calc(100dvh - 420px)); }
+  .workbook-footer { display: grid; gap: 8px; }
+  .workbook-pagination { justify-content: flex-end; }
+}

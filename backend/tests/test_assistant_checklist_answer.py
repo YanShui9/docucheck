@@ -29,35 +29,6 @@ def answer_actions(text="苹果的单价上限为25 CNY/箱，不含税；该指
             ("answer_checklist", {"answer": text, "criterion_ids": ["metric-1"]}))
 
 
-@pytest.mark.parametrize("query", ["苹果 单价上限", "  苹果\t单价上限  ", "item-1 metric-1"])
-def test_confirmed_combined_item_and_metric_query_returns_full_rule(query):
-    confirmed = price_definition()
-    provider = Decisions(("read_checklist", {"query": query}), answer_actions()[1])
-    result = AssistantAgent(EvidenceRepository.empty("case", "snap"), provider,
-        confirmed_definition=confirmed, checklist_version_id="v1").ask("苹果的单价上限是多少？")
-    assert result["status"] == "completed", result["error"]
-    assert "25 CNY/箱" in result["answer"]
-    assert result["usage"]["model_calls"] == 2
-    assert result["payload"]["checklist_answer"]["criteria"][0]["rule"] == confirmed["criteria"][0]["rule"]
-
-
-def test_combined_query_never_combines_terms_from_different_items():
-    from backend.app.agent.assistant_checklist_answers import (
-        ReadConfirmedArgs,
-        read_confirmed,
-    )
-
-    data = price_definition()
-    data["items"].append({"item_id": "pear", "name": "梨", "specification": ""})
-    other = deepcopy(data["criteria"][0])
-    other.update(criterion_id="pear-weight", item_id="pear", name="重量")
-    data["criteria"].append(other)
-    confirmed = ChecklistDefinition.model_validate(data)
-    assert not read_confirmed(confirmed, ReadConfirmedArgs(query="苹果 重量"))["criteria"]
-    page = read_confirmed(confirmed, ReadConfirmedArgs(query="梨 重量"))
-    assert [c["criterion_id"] for c in page["criteria"]] == ["pear-weight"]
-
-
 def test_confirmed_price_answer_reads_full_rule_without_document_retrieval_or_edits():
     provider = Decisions(*answer_actions())
     confirmed = price_definition()
@@ -95,8 +66,7 @@ def test_short_identifiers_do_not_block_business_values_or_display_references(re
     assert result["status"] == "completed", result["error"]
     assert "25 CNY/箱" in result["answer"] and "不含税" in result["answer"]
     assert "[metric-1]" not in result["answer"]
-    if "[" in text:
-        assert "[1]" in result["answer"]
+    assert "买方要求" in result["answer"]
 
 
 def test_unconfirmed_edit_base_is_never_used_as_confirmed_authority():
@@ -168,13 +138,31 @@ def test_answer_cannot_reference_unread_or_unknown_rules(actions):
     assert result["payload"].get("checklist_answer") is None
 
 
-def test_unmatched_confirmed_rule_gives_clear_feedback_without_more_decisions():
-    provider = Decisions(("read_checklist", {"query": "不存在"}))
+def test_unmatched_confirmed_rule_returns_to_the_loop_before_guidance():
+    provider = Decisions(("read_checklist", {"query": "不存在"}),
+                         ("chat", {"answer": "本次查询未匹配指标，请补充品目或指标名称。"}))
     result = AssistantAgent(EvidenceRepository.empty("case", "snap"), provider,
         confirmed_definition=price_definition(), checklist_version_id="v1").ask("清单要求？")
     assert result["status"] == "completed" and "未匹配" in result["answer"]
-    assert "25" not in result["answer"] and result["usage"]["model_calls"] == 1
+    assert "25" not in result["answer"] and result["usage"]["model_calls"] == 2
     assert result["payload"].get("checklist_answer") is None
+
+
+@pytest.mark.parametrize("query", ["单价", "当前已确认要求"])
+def test_new_chat_after_confirmed_read_guides_to_the_explicit_review_entry(query):
+    operations = []
+    def formal(operation, budget):
+        operations.append(operation)
+        return {"status": "completed", "error": None, "answer": "已按确认版本完成核验。", "events": [], "payload": {}}
+    actions = [("read_checklist", {"query": query})]
+    if query != "单价":
+        actions.append(("read_checklist", {}))
+    provider = Decisions(*actions, ("review_checklist", {}), ("chat", {"answer": "请使用正式核验入口"}))
+    result = AssistantAgent(EvidenceRepository.empty("case", "snap"), provider,
+        confirmed_definition=price_definition(), checklist_version_id="v1", formal=formal).ask("请读取当前要求并执行完整核验。")
+    assert result["status"] == "completed" and result["payload"]["kind"] == "chat", result
+    assert "正式核验" in result["answer"]
+    assert not operations and result["payload"]["candidate"] is None
 
 
 @pytest.mark.parametrize("tool,args", [("read_checklist", {"query": "单价"}),

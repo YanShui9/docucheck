@@ -97,13 +97,15 @@ def test_large_checklist_can_page_to_and_update_a_late_target_without_loading_ot
         ("prepare_changes", {"criterion_ids": [target["criterion_id"]], "item_ids": []}),
         ("propose_changes", {"items": [], "operations": [{"op": "update", "criterion_id": target["criterion_id"],
             "criterion": edit, "reason": "买方明确调整"}]}))
-    result = AssistantAgent(EvidenceRepository.empty("case", "snapshot"), provider, definition=base).ask("修改审查要求99")
+    budget = Budget(context_window=32768)
+    result = AssistantAgent(EvidenceRepository.empty("case", "snapshot"), provider, definition=base, budget=budget).ask("修改审查要求99")
     assert result["status"] == "completed", result["error"]
     assert result["payload"]["candidate"]["criteria"][:-1] == base.model_dump(mode="json")["criteria"][:-1]
     assert result["payload"]["candidate"]["criteria"][-1]["conditions"] == target["conditions"]
     assert result["context"]["catalog_reads"] == 1
     for messages, schemas in provider.requests:
-        assert input_bound(messages, schemas) <= 16000
+        # Respect the configured request capacity, including edit output and safety.
+        assert input_bound(messages, schemas) + 4096 + budget.safety_reserved <= budget.context_window
     editor_system = provider.requests[-1][0][0].content
     assert "criterion-99" in editor_system and "criterion-50" not in editor_system
 
@@ -148,10 +150,10 @@ def test_runtime_beijing_date_comes_from_current_clock_not_old_chat():
     {"criterion_ids": [f"criterion-{i}" for i in range(5)], "item_ids": []},
 ])
 def test_invalid_preparation_never_exposes_editor_or_creates_candidate(selection):
-    provider = StageProvider(("prepare_changes", selection))
+    provider = StageProvider(("prepare_changes", selection), ("prepare_changes", selection))
     result = AssistantAgent(EvidenceRepository.empty("case", "snapshot"), provider, definition=definition(6)).ask("修改指标")
     assert result["status"] == "partial" and result["payload"]["candidate"] is None
-    assert result["usage"]["model_calls"] == 1
+    assert result["usage"]["model_calls"] == (2 if len(selection["criterion_ids"]) > 4 else 1)
 
 
 def test_catalog_pages_replace_previous_page_and_do_not_load_rules():

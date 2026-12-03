@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { computed, onUnmounted, ref, watch } from 'vue'
+import ErrorNotice from './ErrorNotice.vue'
+import { DialogRoot, DialogTrigger, DialogOverlay, DialogContent, DialogTitle, DialogDescription } from 'reka-ui'
+import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { accessToken } from '../auth'
 import { confirmChecklist, fetchChecklist, previewChecklistRebase, saveChecklistDraft } from '../api'
 import type {
@@ -8,6 +10,7 @@ import type {
 } from '../api'
 import { candidateState } from '../checklistCandidate'
 import type { ChecklistCandidate } from '../checklistCandidate'
+import { operatorLabels, calendarLabels, taxLabels, ruleSummary } from '../ruleSummary'
 
 const props = defineProps<{
   caseId: string
@@ -17,6 +20,7 @@ const props = defineProps<{
   candidate?: ChecklistCandidate | null
   candidateReadOnly?: boolean
 }>()
+const checklistElement = ref<HTMLElement | null>(null)
 const emit = defineEmits<{
   openEvidence: [target: { caseId: string; snapshotId: string; evidenceId: string }]
   confirmed: [target: { caseId: string; snapshotId: string }]
@@ -46,15 +50,6 @@ let scope = 0
 const stateLabels: Record<string, string> = {
   empty: '未设置', draft: '草稿', needs_resolution: '待处理', confirmed: '已确认',
   partially_confirmed: '部分已确认', needs_reconfirmation: '需重新确认', historical: '历史版本',
-}
-const operatorLabels: Record<string, string> = {
-  eq: '等于', gte: '至少', lte: '最多', gt: '大于', lt: '小于', between: '区间',
-}
-const calendarLabels: Record<string, string> = {
-  natural_days: '自然日', working_days: '工作日', months: '月',
-}
-const taxLabels: Record<string, string> = {
-  included: '含税', excluded: '不含税', unspecified: '口径未定',
 }
 const issueLabels: Record<string, string> = {
   duplicate_name: '同一品目下存在重名指标', rule_source_unresolved: '原文来源未能定位',
@@ -125,24 +120,6 @@ function acceptView(response: ChecklistView) {
   reselect()
 }
 
-function operatorLabel(rule: ChecklistRule): string {
-  return operatorLabels[rule.operator ?? ''] ?? ''
-}
-function amountText(rule: ChecklistRule): string {
-  if (rule.operator === 'between') return `${rule.lower ?? '?'} ~ ${rule.upper ?? '?'}`
-  return String(rule.value ?? '?')
-}
-function ruleSummary(rule: ChecklistRule): string {
-  switch (rule.type) {
-    case 'numeric': return `${operatorLabel(rule)} ${amountText(rule)} ${rule.unit ?? ''}`.trim()
-    case 'money':
-      return `${operatorLabel(rule)} ${amountText(rule)} ${rule.currency ?? ''} / ${rule.per_unit ?? ''}（${taxLabels[rule.tax_basis ?? 'unspecified']}）`
-    case 'enum': return `${rule.operator === 'in' ? '属于' : '等于'} ${(rule.values ?? []).join('、')}`
-    case 'presence': return `${rule.must_be_present === false ? '不得出现' : '须提供'} ${rule.description ?? ''}`
-    case 'duration': return `${operatorLabel(rule)} ${amountText(rule)} ${calendarLabels[rule.calendar ?? 'natural_days']}（自 ${rule.start_event ?? '?'} 起）`
-    case 'manual': return rule.instruction ?? ''
-  }
-}
 function sourceLabel(criterion: ChecklistCriterion): string {
   return criterion.source.kind === 'document_extracted' ? '需求原文' : '用户设置'
 }
@@ -297,6 +274,7 @@ function startEdit(criterion: ChecklistCriterion) {
   adding.value = false; addDraft.value = null
   editError.value = ''
   editDraft.value = clone(criterion)
+  void nextTick(() => checklistElement.value?.querySelector<HTMLInputElement>('[data-test="rule-form"] input')?.focus())
 }
 async function applyEdit() {
   const draft = editDraft.value
@@ -390,16 +368,22 @@ onUnmounted(() => { ++scope; window.removeEventListener('keydown', onKeydown) })
 </script>
 
 <template>
-  <section class="checklist-panel" aria-label="审查要求清单">
+  <section ref="checklistElement" class="checklist-panel" aria-label="审查要求清单">
+    <div class="page-intro"><h2>本次采购的审查要求</h2><p>{{ view?.state === 'confirmed' && !unsaved ? '清单已确认。需要调整时，点击对应要求的“编辑”。' : '保存草稿后，明确确认本次要核验的要求。未确认的内容不会参与正式审查。' }}</p></div>
     <div class="panel-state-row">
       <span v-if="historicalCandidate" class="state-pill">历史候选</span>
       <span v-else-if="view" class="state-pill" :class="`checklist-state-${view.state}`">{{ stateLabels[view.state] ?? view.state }}</span>
       <span v-if="view?.execution_available && !historicalCandidate" class="state-pill status-complete">可执行完整审查</span>
       <span class="panel-revision" v-if="view">资料版本 v{{ view.revision }}</span>
     </div>
-    <div v-if="error" class="chat-error" role="alert">{{ error }} <button class="text-button" @click="load">重试读取</button></div>
+    <ErrorNotice v-if="error" :message="error"><button class="text-button" @click="load">重试读取</button></ErrorNotice>
     <div v-if="loading" class="chat-loading" role="status">正在读取审查要求…</div>
     <template v-else-if="view">
+      <div v-if="working" class="checklist-overview" aria-label="审查要求概览">
+        <div><span>采购品目</span><strong>{{ working.items.length }}</strong></div>
+        <div><span>要求条目</span><strong>{{ working.criteria.length }}</strong></div>
+        <div><span>已启用</span><strong>{{ working.criteria.filter(item => item.enabled).length }}</strong></div>
+      </div>
       <p v-if="view.state === 'needs_reconfirmation' && !historicalCandidate" class="state-note warning">
         资料已更新，之前的审查要求不能直接生效。
         <button v-if="writable && view.previous_version_id" class="text-button" data-test="adopt-draft" :disabled="busy" @click="adoptPrevious">以上一版确认为底稿</button>
@@ -431,9 +415,7 @@ onUnmounted(() => { ++scope; window.removeEventListener('keydown', onKeydown) })
             <div class="criterion-main">
               <div class="criterion-title">
                 <span class="criterion-name" :data-test="`criterion-name-${criterion.criterion_id}`">
-                  <input v-if="writable && editingId !== criterion.criterion_id" v-model="criterion.name"
-                         :aria-label="`${criterion.name}的指标名称`" />
-                  <strong v-else>{{ criterion.name }}</strong>
+                  <strong>{{ criterion.name }}</strong>
                 </span>
                 <span class="source-badge" :class="criterion.source.kind">{{ sourceLabel(criterion) }}</span>
                 <span v-if="criterion.rule.type === 'manual' || criterion.conditions.length" class="manual-badge">人工复核</span>
@@ -453,22 +435,20 @@ onUnmounted(() => { ++scope; window.removeEventListener('keydown', onKeydown) })
               </p>
             </div>
             <div class="criterion-side">
-              <label v-if="writable" class="criterion-select">
+              <label v-if="writable && (view.state !== 'confirmed' || unsaved)" class="criterion-select">
                 <input type="checkbox" :data-test="`select-${criterion.criterion_id}`"
                        :checked="selected.has(criterion.criterion_id)" :disabled="!criterion.enabled || baseIds.has(criterion.criterion_id)"
                        @change="toggleSelect(criterion.criterion_id, $event)" />纳入确认
               </label>
-              <label v-if="writable && editingId !== criterion.criterion_id" class="criterion-enabled">
-                <input v-model="criterion.enabled" type="checkbox" />启用
-              </label>
               <button v-if="writable && editingId !== criterion.criterion_id" class="text-button"
-                      :data-test="`edit-${criterion.criterion_id}`" @click="startEdit(criterion)">编辑规则</button>
-              <button v-if="writable && editingId !== criterion.criterion_id" class="text-button criterion-remove"
-                      @click="removeCriterion(criterion.criterion_id)">删除</button>
+                      :data-test="`edit-${criterion.criterion_id}`" @click="startEdit(criterion)">编辑</button>
+              <details v-if="writable && editingId !== criterion.criterion_id" class="audit-menu criterion-menu"><summary :aria-label="`${criterion.name}的更多操作`">···</summary><button class="text-button criterion-remove" @click="removeCriterion(criterion.criterion_id)">删除要求</button></details>
             </div>
 
             <div v-if="editingId === criterion.criterion_id && editDraft" class="rule-edit-form" data-test="rule-form">
               <div class="rule-grid">
+                <label>要求名称<input v-model="editDraft.name" class="field-control" :aria-label="`${criterion.name}的指标名称`" /></label>
+                <label class="rule-checkbox"><input v-model="editDraft.enabled" type="checkbox" />启用这项要求</label>
                 <label>规则类型<select :value="editDraft.rule.type" class="field-control" @change="switchType(editDraft, $event)">
                   <option value="numeric">数值</option><option value="money">金额</option>
                   <option value="enum">枚举</option><option value="presence">资料存在</option>
@@ -592,32 +572,35 @@ onUnmounted(() => { ++scope; window.removeEventListener('keydown', onKeydown) })
         </div>
       </template>
 
-      <div v-if="view" class="checklist-footer">
-        <template v-if="writable">
+      <DialogRoot v-model:open="confirmOpen">
+      <div class="checklist-footer checklist-savebar checklist-savebar-dock" :data-state="unsaved ? 'dirty' : view.state">
+        <span v-if="writable" class="savebar-status" role="status">{{ unsaved ? '有未保存修改' : stateLabels[view.state] ?? view.state }}</span>
+        <template v-if="writable && (view.state !== 'confirmed' || unsaved || editing)">
           <label class="draft-reason">保存说明<input v-model="draftReason" class="field-control" maxlength="200" /></label>
-          <button class="button button-primary" data-test="save-draft" :disabled="busy || editing || !working?.criteria.length" @click="save">保存草稿</button>
-          <button class="button button-secondary" data-test="open-confirm" :disabled="!canConfirm" @click="confirmOpen = true">确认审查指标</button>
+          <button class="button" :class="unsaved ? 'button-primary' : 'button-secondary'" data-test="save-draft" :disabled="busy || editing || !working?.criteria.length" @click="save">保存草稿</button>
+          <DialogTrigger as-child><button class="button" :class="canConfirm ? 'button-primary' : 'button-secondary'" data-test="open-confirm" :disabled="!canConfirm">确认审查指标</button></DialogTrigger>
         </template>
-        <span v-else class="readonly-note">当前为只读权限或历史版本，仅可查看。</span>
+        <span v-if="!writable" class="readonly-note">当前为只读权限或历史版本，仅可查看。</span>
       </div>
 
-      <div v-if="confirmOpen" class="confirm-overlay" role="dialog" aria-label="确认审查指标">
-        <div class="confirm-card">
-          <h3>确认审查指标</h3>
-          <p>将确认 <strong data-test="confirm-count">{{ confirmationIds.length }} 项指标</strong>、
+      <DialogOverlay class="confirm-overlay" />
+      <DialogContent class="confirm-card" aria-label="确认审查指标" @interact-outside.prevent @escape-key-down="busy && $event.preventDefault()">
+          <DialogTitle as="h3">确认审查指标</DialogTitle>
+          <DialogDescription as="p">将确认 <strong data-test="confirm-count">{{ confirmationIds.length }} 项指标</strong>、
             {{ confirmGroupCount }} 个品目，
-            按资料版本 v{{ view.revision }} 执行。</p>
+            按资料版本 v{{ view.revision }} 执行。</DialogDescription>
           <ul class="confirm-detail" data-test="confirm-metrics"><li v-for="criterion in selectedCriteria" :key="criterion.criterion_id">{{ itemName(criterion.item_id) }} · {{ criterion.name }}：{{ ruleSummary(criterion.rule) }}</li></ul>
           <p class="confirm-detail">本次未选中的草稿指标继续保留为草稿。正式审查按确认后的清单执行。</p>
           <p v-if="baseIds.size" class="state-note">另保留之前已确认的 {{ baseIds.size }} 项指标。</p>
           <p v-if="removedConfirmed.length" class="state-note warning" data-test="removed-confirmed">本次正式版本将移除：{{ removedConfirmed.map(item => item.name).join('、') }}。历史版本仍保留。</p>
+          <p v-if="error" class="form-error" role="alert">{{ error }}</p>
           <label class="draft-reason">确认说明<input v-model="confirmReason" class="field-control" maxlength="200" /></label>
           <div class="rule-actions">
             <button class="button button-primary" data-test="confirm-submit" :disabled="!canConfirm" @click="submitConfirm">确认生效</button>
             <button class="button button-secondary" @click="confirmOpen = false">再看看</button>
           </div>
-        </div>
-      </div>
+      </DialogContent>
+      </DialogRoot>
       </fieldset>
     </template>
   </section>

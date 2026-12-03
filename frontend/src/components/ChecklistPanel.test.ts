@@ -35,7 +35,7 @@ function emptyView(overrides: object = {}) {
 
 const wrappers: ReturnType<typeof mount>[] = []
 function setup(props: Record<string, unknown> = {}) {
-  const wrapper = mount(ChecklistPanel, { props: { caseId: 'case-a', snapshotId: 'snap-1',
+  const wrapper = mount(ChecklistPanel, { attachTo: document.body, props: { caseId: 'case-a', snapshotId: 'snap-1',
     revision: 2, canWrite: true, ...props } })
   wrappers.push(wrapper)
   return wrapper
@@ -99,7 +99,9 @@ test('editing and saving a current candidate does not lock its confirmation cont
     state: 'draft', checklist_revision: 1, draft: definition }))
   const wrapper = setup({ candidate: { candidate: draftDefinition, changes: [], runId: 'new-run', baseChecklistRevision: 0 } })
   await flushPromises()
-  await wrapper.get('[data-test="criterion-name-c-qty"] input').setValue('采购总数量')
+  await wrapper.get('[data-test="edit-c-qty"]').trigger('click')
+  await wrapper.get('[aria-label="数量的指标名称"]').setValue('采购总数量')
+  await wrapper.get('[data-test="rule-save"]').trigger('click')
   await wrapper.get('[data-test="save-draft"]').trigger('click')
   await flushPromises()
   expect(wrapper.text()).not.toContain('历史候选')
@@ -136,8 +138,10 @@ test('saving an edited draft PUTs the full definition and never marks it confirm
   saveChecklistDraft.mockResolvedValue(emptyView({ state: 'draft', checklist_revision: 4, draft: draftDefinition }))
   const wrapper = setup()
   await flushPromises()
-  const nameInput = wrapper.get('[data-test="criterion-name-c-qty"] input')
+  await wrapper.get('[data-test="edit-c-qty"]').trigger('click')
+  const nameInput = wrapper.get('[aria-label="数量的指标名称"]')
   await nameInput.setValue('采购数量')
+  await wrapper.get('[data-test="rule-save"]').trigger('click')
   await wrapper.get('[data-test="save-draft"]').trigger('click')
   await flushPromises()
   expect(saveChecklistDraft).toHaveBeenCalledTimes(1)
@@ -285,7 +289,7 @@ test('edited thresholds cannot confirm until the edited definition has been save
   await wrapper.get('[data-test="confirm-submit"]').trigger('click')
   await flushPromises()
   expect(wrapper.text()).toContain('至少 200 箱')
-  expect(wrapper.get('[data-test="open-confirm"]').attributes('disabled')).toBeDefined()
+  expect(wrapper.find('[data-test="open-confirm"]').exists()).toBe(false)
 })
 
 test('an unsaved candidate cannot confirm a previously saved draft with the same ids', async () => {

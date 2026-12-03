@@ -153,7 +153,9 @@ class WorkspaceRepository:
         return [{"id": row["id"], "project_id": project_id,
                  "revision": row["revision"],
                  "created_at": _utc(row["created_at"]),
-                 "updated_at": _utc(row["updated_at"])} for row in rows]
+                 "updated_at": _utc(row["updated_at"]),
+                 "archived_at": _utc(row["archived_at"]) if row["archived_at"] else None,
+                 "archive_reason": row["archive_reason"]} for row in rows]
 
     def get_case(self, case_id: str, actor: Principal) -> dict:
         project_id = self.require_case(case_id, actor, "read")
@@ -164,4 +166,6 @@ class WorkspaceRepository:
         return {"id": case_id, "project_id": project_id,
                 "revision": row["revision"],
                 "created_at": _utc(row["created_at"]),
-                "updated_at": _utc(row["updated_at"])}
+                "updated_at": _utc(row["updated_at"]),
+                "archived_at": _utc(row["archived_at"]) if row["archived_at"] else None,
+                "archive_reason": row["archive_reason"]}

@@ -40,6 +40,17 @@ test('upload binds the document role, supplier and current revision', async () =
   expect((init.headers as Headers).get('Idempotency-Key')).toBeTruthy()
 })
 
+test('supplement and targeted replacement are explicit upload operations', async () => {
+  const fetcher = vi.fn().mockImplementation(() => Promise.resolve(new Response('{}', { status: 201 })))
+  vi.stubGlobal('fetch', fetcher)
+  await uploadDocument('case', new File(['a'], 'tax.xlsx'), 'quote', 'a', 'A', 2,
+    async () => 'token', '', { mode: 'append' })
+  expect((fetcher.mock.calls[0]![1].body as FormData).get('upload_mode')).toBe('append')
+  await uploadDocument('case', new File(['b'], 'new.xlsx'), 'quote', 'a', 'A', 3,
+    async () => 'token', '', { mode: 'replace', documentId: 'current-quote' })
+  expect((fetcher.mock.calls[1]![1].body as FormData).get('replace_document_id')).toBe('current-quote')
+})
+
 test('original download sends authorization and keeps binary contents', async () => {
   const source = new Uint8Array([37, 80, 68, 70, 45])
   const fetcher = vi.fn().mockResolvedValue(new Response(source, {

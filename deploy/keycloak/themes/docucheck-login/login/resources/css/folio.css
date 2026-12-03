@@ -1,0 +1,496 @@
+.folio {
+  --bg-page: #fcfbf8;
+  --ink-primary: #192338;
+  --ink-secondary: #576071;
+  --ink-muted: #757d8c;
+  --ink-placeholder: #9298a4;
+
+  --border-default: #dedbd3;
+  --border-hover: #b6b1a6;
+  --border-focus: #295bc2;
+
+  --surface-control: #ffffff;
+  --surface-subtle: #f1f4fb;
+
+  --button-bg: #1d4696;
+  --button-bg-hover: #2656b5;
+  --button-bg-busy: #2656b5;
+  --button-fg: #ffffff;
+
+  --focus-ring: rgba(41, 91, 194, 0.14);
+
+  --font-display: "LXGW WenKai Screen", "LXGW WenKai GB Screen", "Noto Serif SC",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+
+  --error-ink: #b91c1c;
+  --error-border: #c83232;
+  --error-ring: rgba(200, 50, 50, 0.12);
+  --success-ink: #166534;
+
+  /* 尺寸与圆角 */
+  --column-width: 356px;
+  --control-height: 46px;
+  --radius-control: 6px;
+  --radius-inner: 4px;
+
+  /* Carbon Productive Motion 节奏：短促、明确、不抢戏 */
+  --ease-productive: cubic-bezier(0.2, 0, 0.38, 0.9);
+  --dur-fast: 110ms;
+}
+
+.folio,
+.folio *,
+.folio *::before,
+.folio *::after {
+  box-sizing: border-box;
+}
+
+/* Flatten the inherited Keycloak layout only on the Folio login page. */
+html:has(body .folio),
+body#keycloak-bg:has(.folio) {
+  margin: 0;
+  min-height: 100dvh;
+  background: #f3efe6;
+  color-scheme: light;
+}
+
+body:has(.folio) :is(.pf-v5-c-login, .pf-v5-c-login__container, .pf-v5-c-login__main,
+                    .pf-v5-c-login__main-header, .pf-v5-c-login__main-body) {
+  display: block;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+}
+
+body:has(.folio) :is(#kc-header, #kc-page-title) {
+  display: none;
+}
+
+body:has(.folio) :is(.pf-v5-c-login__main-footer, #kc-select-try-another-way-form,
+                    #kc-switch-organization-form, .pf-v5-c-login__main-body > .pf-v5-c-form) {
+  position: relative;
+  z-index: 10;
+  width: min(calc(100% - 48px), 356px);
+  padding: 0;
+  margin-inline: auto;
+}
+
+.folio {
+  color: var(--ink-primary);
+  font: 400 16px / 1.5 var(--font-display);
+  font-synthesis: none;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+:where(.folio) :is(button, input) {
+  font: inherit;
+  color: inherit;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 单列登录画布 */
+.login-shell {
+  padding-inline: 24px;
+}
+
+.login-stage {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  /* Anchor the form above its message area, including on authentication errors. */
+  padding-block: max(56px, calc((100dvh - 544px) / 2)) 24px;
+}
+
+.login-column {
+  width: 100%;
+  max-width: var(--column-width);
+  text-align: left;
+}
+
+/* 头部：品牌名 → 主标题 → 说明，共享同一左侧基准线 */
+.login-header {
+  margin-bottom: 34px;
+}
+
+.brand-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: #3f3f46;
+  margin-bottom: 24px;
+}
+
+.brand-icon {
+  flex: none;
+  color: #3f3f46;
+  transform: translateY(-0.5px);
+}
+
+.brand-name {
+  font-size: 14.5px;
+  font-weight: 400;
+  letter-spacing: 0.015em;
+  line-height: 1.2;
+}
+
+.login-title {
+  margin: 0 0 10px;
+  font-size: 28px;
+  font-weight: 400;
+  line-height: 1.28;
+  letter-spacing: 0.01em;
+  color: var(--ink-primary);
+  /* 霞鹜文楷屏幕阅读版为单字重，轻微描边感不做过重伪粗体，靠字号与对比建立层级 */
+  text-shadow: 0 0 0.01px currentColor;
+}
+
+.login-subtitle {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+
+/* 表单单列纵排 */
+.login-form {
+  display: flex;
+  flex-direction: column;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-bottom: 22px;
+}
+
+.field[data-field="password"] {
+  margin-bottom: 0;
+}
+
+.field-label {
+  display: inline-block;
+  width: fit-content;
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.4;
+  color: var(--ink-primary);
+}
+
+/* 基础细边线输入框 */
+.field-input {
+  width: 100%;
+  height: var(--control-height);
+  padding: 0 14px;
+  background-color: var(--surface-control);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ink-primary);
+  outline: none;
+  appearance: none;
+  transition:
+    border-color var(--dur-fast) var(--ease-productive),
+    box-shadow var(--dur-fast) var(--ease-productive),
+    background-color var(--dur-fast) var(--ease-productive);
+}
+
+.field-input::placeholder,
+.input-group-control::placeholder {
+  color: var(--ink-placeholder);
+  opacity: 1;
+}
+
+.field:not([data-invalid="true"]) .field-input:hover:not(:focus) {
+  border-color: var(--border-hover);
+}
+
+.field-input:focus {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+/* Input Group：密码输入框 + 尾部「显示/隐藏」按钮共享同一细边线与聚焦态 */
+.input-group {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: var(--control-height);
+  background-color: var(--surface-control);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-control);
+  transition:
+    border-color var(--dur-fast) var(--ease-productive),
+    box-shadow var(--dur-fast) var(--ease-productive),
+    background-color var(--dur-fast) var(--ease-productive);
+}
+
+.field:not([data-invalid="true"]) .input-group:hover:not(:focus-within) {
+  border-color: var(--border-hover);
+}
+
+/* 仅当焦点位于输入文本本身时高亮整组边框；焦点落在「显示/隐藏」按钮时由按钮独立承接焦点，避免双层黑框重叠 */
+.input-group:has(.input-group-control:focus) {
+  border-color: var(--border-focus);
+  box-shadow: 0 0 0 3px var(--focus-ring);
+}
+
+.input-group:has(.password-toggle:focus-visible) {
+  border-color: var(--border-hover);
+}
+
+.input-group-control {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  padding: 0 10px 0 14px;
+  border: 0;
+  background: transparent;
+  font-size: 15px;
+  line-height: 1.4;
+  color: var(--ink-primary);
+  outline: none;
+}
+
+/* 隐藏浏览器自带的 Edge/IE 密码小眼睛，避免与中文「显示/隐藏」重复 */
+.input-group-control::-ms-reveal,
+.input-group-control::-ms-clear {
+  display: none;
+}
+
+.input-group-addon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  padding: 0 5px 0 4px;
+  position: relative;
+}
+
+.input-group-addon::before {
+  content: "";
+  display: block;
+  width: 1px;
+  height: 18px;
+  background-color: #e4e1d9;
+  margin-right: 4px;
+}
+
+.password-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 48px;
+  height: 34px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--radius-inner);
+  background: transparent;
+  color: var(--ink-secondary);
+  font-size: 13.5px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    color var(--dur-fast) var(--ease-productive),
+    background-color var(--dur-fast) var(--ease-productive),
+    box-shadow var(--dur-fast) var(--ease-productive);
+}
+
+.password-toggle:hover:not(:disabled) {
+  color: var(--ink-primary);
+  background-color: var(--surface-subtle);
+}
+
+.password-toggle:active:not(:disabled) {
+  background-color: #e4e4e7;
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: inset 0 0 0 1.5px var(--border-focus);
+  color: var(--ink-primary);
+  background-color: var(--surface-subtle);
+}
+
+.password-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 字段报错态（保持边框宽度 1px，避免像素抖动） */
+.field[data-invalid="true"] .field-input,
+.field[data-invalid="true"] .input-group {
+  border-color: var(--error-border);
+}
+
+.field[data-invalid="true"] .field-input:focus,
+.field[data-invalid="true"] .input-group:has(.input-group-control:focus) {
+  border-color: var(--error-border);
+  box-shadow: 0 0 0 3px var(--error-ring);
+}
+
+/* 主操作按钮与输入框同宽同高，原位承接加载态 */
+.form-actions {
+  margin-top: 28px;
+}
+
+.submit-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  height: var(--control-height);
+  padding: 0 18px;
+  border: 1px solid var(--button-bg);
+  border-radius: var(--radius-control);
+  background-color: var(--button-bg);
+  color: var(--button-fg);
+  font-size: 15px;
+  font-weight: 400;
+  line-height: 1;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  user-select: none;
+  transition:
+    background-color var(--dur-fast) var(--ease-productive),
+    border-color var(--dur-fast) var(--ease-productive);
+}
+
+.submit-button:hover:not([aria-disabled="true"]) {
+  background-color: var(--button-bg-hover);
+  border-color: var(--button-bg-hover);
+}
+
+.submit-button:focus-visible {
+  outline: 2px solid transparent;
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--border-focus);
+}
+
+.submit-button[data-state="loading"] {
+  background-color: var(--button-bg-busy);
+  border-color: var(--button-bg-busy);
+  cursor: progress;
+  letter-spacing: 0.02em;
+}
+
+/* 按钮内加载环：默认隐藏，加载时原位显现，不改变按钮高度和位置 */
+.button-spinner {
+  display: none;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255, 255, 255, 0.32);
+  border-top-color: #ffffff;
+  animation: docu-spin 700ms linear infinite;
+}
+
+.submit-button[data-state="loading"] .button-spinner {
+  display: inline-block;
+}
+
+@keyframes docu-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 按钮下方固定反馈区：预留 2 行稳定空间，彻底避免提示出现时把按钮挤走 */
+.form-feedback {
+  margin-top: 14px;
+  min-height: 52px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.feedback-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+
+.feedback-icon {
+  flex: none;
+  margin-top: 3.5px;
+}
+
+.form-feedback[data-tone="error"] {
+  color: var(--error-ink);
+}
+
+.form-feedback[data-tone="warning"] {
+  color: #8a3c1b;
+}
+
+.form-feedback[data-tone="success"] {
+  color: var(--success-ink);
+}
+
+
+.login-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+
+.folio #login-select-toggle {
+  display: block;
+  width: auto;
+  min-height: 28px;
+  margin: 8px 0 0 auto;
+  padding: 0 6px;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink-secondary);
+  background: var(--bg-page);
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-inner);
+}
+
+@media (max-width: 480px) {
+  .login-stage {
+    padding-top: 64px;
+  }
+
+  .field-input,
+  .input-group-control {
+    font-size: 16px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .folio *,
+  .folio *::before,
+  .folio *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .submit-button[data-state="loading"] .button-spinner {
+    display: none;
+  }
+}

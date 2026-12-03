@@ -146,6 +146,7 @@ def test_recovery_cannot_execute_historical_business_request():
     provider = Decisions(
         ("read_conversation_history", {"message_ids": ["missing"], "part": "question"}),
         ("review_checklist", {}),
+        ("review_checklist", {}),
     )
 
     def formal(*args):

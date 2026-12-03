@@ -94,10 +94,15 @@ def test_relationship_trace_only_keeps_allowlisted_integer_counts_without_mutati
     assert 'SECRET' not in json.dumps(summary) and raw == before
 
 
-def test_cross_document_candidates_stay_rejected_without_a_new_retry():
+@pytest.mark.parametrize("version,code,details", [
+    ("dynamic-rules-v20", "evidence_relationship", {"mixed_document": 1}),
+    ("dynamic-rules-v21", "item_binding_scope", {}),
+])
+def test_cross_document_candidates_stay_rejected_without_a_new_retry(monkeypatch, version, code, details):
     from backend.tests.test_material_agent import MaterialProvider
     from backend.tests.test_money_consistency import prices
 
+    monkeypatch.setattr('backend.app.agent.dynamic.BINDING_RULE_VERSION', version)
     built, body = prices(other_item='sample', other_pdf=False)
     other = next(b for b in built[1].blocks if b.document_id == 'second' and b.cell == 'A6')
     body['evidence_refs'].append(other.evidence_id)
@@ -107,7 +112,8 @@ def test_cross_document_candidates_stay_rejected_without_a_new_retry():
     assert result['status'] == 'partial' and len(provider.requests) == 1
     assert result['payload']['facts'] == []
     batch = result['payload']['batch_coverage'][0]
-    assert batch['initial_relationship_details'] == batch['relationship_details'] == {'mixed_document': 1}
+    assert batch['initial_rejection_codes'] == batch['rejection_codes'] == {code: 1}
+    assert batch['initial_relationship_details'] == batch['relationship_details'] == details
 
 
 def test_relationship_counts_accumulate_across_request_parts(monkeypatch):

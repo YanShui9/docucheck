@@ -23,33 +23,34 @@ from backend.tests.test_money_sources import independent, sample
 
 def prices(*, value="5800", other="含税单价 5800 元/台", main_pdf=False, other_pdf=True,
            classification="category", supplier="A", other_item="sample", main_sku=None,
-           other_sku=None, extra=(), main_parts=None, criteria=()):
+           other_sku=None, extra=(), main_extra=(), main_parts=None, criteria=(), unit="台", other_role="spec",
+           other_sheet="报价", whole=False):
     definition = ChecklistDefinition.model_validate({
         "items": [{"item_id": "sample", "name": "样品"}, {"item_id": "other", "name": "其他商品"}],
         "criteria": [{"criterion_id": "metric", "item_id": "sample", "name": "含税单价",
                       "rule": {"type": "money", "operator": "lte", "value": "6000",
-                               "currency": "CNY", "per_unit": "台", "tax_basis": "included"},
+                               "currency": "CNY", "per_unit": unit, "tax_basis": "included"},
                       "source": {"kind": "user_defined", "reason": "买方确认"}}, *criteria]})
     documents = []
     for doc_id, pdf, owner, item_id, sku, parts in [
             ("main", main_pdf, "A", "sample", main_sku,
-             main_parts or ([f"含税单价 {value} 元/台"] if main_pdf else
-                            ["含税单价", f"含税单价 {value} 元/台"])),
+             main_parts or ([f"含税单价 {value} 元/{unit}"] if main_pdf else
+                            ["含税单价", f"含税单价 {value} 元/{unit}"])),
             ("second", other_pdf, supplier, other_item, other_sku, [other])]:
         anchor_text = "样品" if item_id == "sample" else "其他商品"
         if sku:
             anchor_text += f"；型号：{sku}"
+        sheet = "报价" if doc_id == "main" else other_sheet
         texts = [("A1", anchor_text), *((f"{chr(65 + i)}6", text) for i, text in enumerate(parts))]
-        if doc_id == "second":
-            texts.extend((f"A{8 + i}", text) for i, text in enumerate(extra))
+        texts.extend((f"A{8 + i}", text) for i, text in enumerate(main_extra if doc_id == "main" else extra))
         blocks = tuple(EvidenceBlock(str(i), doc_id, text,
-                                     **({"page_idx": 0} if pdf else {"sheet": "报价", "cell": cell}))
+                                     **({"page_idx": 0} if pdf else {"sheet": sheet, "cell": cell}))
                        for i, (cell, text) in enumerate(texts))
         documents.append(Document(doc_id, ("a" if doc_id == "main" else "b") * 64,
-                                  "quote" if doc_id == "main" else "spec", owner, sku,
+                                  "quote" if doc_id == "main" else other_role, owner, sku,
                                   ParseResult(doc_id, "parser", "complete", blocks,
                                               **({"total_pages": 1, "processed_pages": (0,)} if pdf else
-                                                 {"total_sheets": 1, "processed_sheets": ("报价",)}))))
+                                                 {"total_sheets": 1, "processed_sheets": (sheet,)}))))
     repo = EvidenceRepository("case", 1, documents)
     requests = []
     for doc, pdf, item_id, sku in [(documents[0], main_pdf, "sample", main_sku),
@@ -62,8 +63,9 @@ def prices(*, value="5800", other="含税单价 5800 元/台", main_pdf=False, o
                          "anchor": context, "identifier_class": "sku" if sku else
                          classification if doc.document_id == "second" else "category",
                          **({"supplier_sku": sku, "sku_anchor": context} if sku else {}),
-                         "selector": {"kind": "pdf", "start_page": 1, "end_page": 1} if pdf else
-                         {"kind": "xlsx", "sheet": "报价", "start_row": 6,
+                         "single_item_confirmed": whole,
+                         "selector": {"kind": "whole"} if whole else {"kind": "pdf", "start_page": 1, "end_page": 1} if pdf else
+                         {"kind": "xlsx", "sheet": anchor.sheet, "start_row": 6,
                           "end_row": max(p[0] for p in positions),
                           "start_column": 1, "end_column": max(p[1] for p in positions)}})
     entries = validate_bindings(requests, definition, repo).payload()
@@ -72,8 +74,10 @@ def prices(*, value="5800", other="含税单价 5800 元/台", main_pdf=False, o
                "entries": entries}
     built = definition, repo, {"version_id": "binding-a", "digest": digest(payload), "payload": payload}
     blocks = [b for b in repo.blocks if b.document_id == "main"][1:]
+    if main_extra:
+        blocks = blocks[:-len(main_extra)]
     body = {"criterion_id": "metric", "item_id": "sample", "supplier": "A", "value": value,
-            "unit": "元/台", "evidence_refs": [b.evidence_id for b in blocks],
+            "unit": f"元/{unit}", "evidence_refs": [b.evidence_id for b in blocks],
             "quote": " ".join(b.text for b in blocks)}
     return built, body
 
@@ -187,6 +191,49 @@ def test_same_explicit_sku_can_share_complete_price():
     assert checks(built, [verify(built, body)])[0]["business_status"] == "满足"
 
 
+def current_quotes(**overrides):
+    options = {"other": "含税单价5900元/台", "main_sku": "SKU-A", "other_sku": "SKU-A",
+               "other_pdf": False, "other_role": "quote", "whole": True}
+    return prices(**(options | overrides))
+
+
+def test_two_current_comparable_quotes_keep_both_sources_and_show_conflict():
+    built, body = current_quotes()
+    fact = verify(built, body)
+    result = checks(built, [fact])[0]
+    assert (result["business_status"], result["reason_code"]) == ("资料冲突", "conflicting_supplier_values")
+    assert result["is_formal"]
+    assert {b.evidence_id for b in built[1].blocks if b.cell and b.cell.endswith("6")} <= set(result["evidence_refs"])
+    assert revalidate_fact(fact, built[0], built[1], "A", rule_version=BINDING_RULE_VERSION, item_bindings=built[2]) == fact
+    historical = verify(built, body, "dynamic-rules-v26")
+    assert checks(built, [historical], "dynamic-rules-v26")[0]["reason_code"] == "money_price_scope_unclear"
+
+
+@pytest.mark.parametrize("overrides", [
+    {"other": "含税单价5900美元/台"}, {"other": "含税单价5900元/箱"}, {"other": "不含税单价5900元/台"},
+    {"other": "含税单价5900元/台（订购100台时）"}, {"other": "参考价5900元/台"},
+    {"extra": ["另收运费30元"]}, {"extra": ["报价有效期：7天"]},
+    {"extra": ["税费口径：含税"]}, {"other_sku": "SKU-B"}, {"other_role": "spec"}, {"whole": False},
+    {"other_sheet": "已作废报价"},
+])
+def test_unproven_price_comparability_does_not_create_amount_conflict(overrides):
+    built, body = current_quotes(**overrides)
+    assert checks(built, [verify(built, body)])[0]["business_status"] == "待人工确认"
+
+
+@pytest.mark.parametrize("name,rule,main,other", [
+    ("采购数量", {"type": "numeric", "operator": "eq", "value": "10", "unit": "台"}, "10台", "100台"),
+    ("商品状态", {"type": "enum", "operator": "eq", "values": ["全新"]}, "全新", "二手"),
+])
+def test_two_quote_files_with_different_declared_terms_are_not_comparable(name, rule, main, other):
+    criterion = {"criterion_id": "other_metric", "item_id": "sample", "name": name, "rule": rule,
+                 "source": {"kind": "user_defined", "reason": "买方确认"}}
+    for second, expected in [(main, "资料冲突"), (other, "待人工确认")]:
+        built, body = current_quotes(main_extra=[f"{name} {main}"], extra=[f"{name} {second}"], criteria=[criterion])
+        price = next(c for c in checks(built, [verify(built, body)]) if c["criterion_id"] == "metric")
+        assert price["business_status"] == expected
+
+
 @pytest.mark.parametrize("options", [{"supplier": "B"}, {"other_item": "other"}])
 def test_other_supplier_or_item_stays_outside_scope(options):
     built, body = prices(other="不含税单价9999元/箱", **options)
@@ -251,3 +298,29 @@ def test_v14_fact_check_batch_and_input_identities_remain_frozen(name, identitie
     manifest = review_plan(built[1], built[0], rule_version=version, item_bindings=built[2])[0]["A"][0][2]
     assert (fact["fact_id"], check["check_result_id"], manifest["batch_id"], manifest["input_digest"]) == identities
     assert revalidate_fact(fact, built[0], built[1], "A", rule_version=version, item_bindings=built[2]) == fact
+
+
+@pytest.mark.parametrize("unit,extra", [("把", []), ("台", ["采购数量 15 把"]),
+                                       ("台", ["颜色 灰色"]),
+                                       ("把", ["采购数量 15 把", "颜色 灰色"])])
+def test_complete_count_and_color_rows_do_not_obscure_equivalent_prices(unit, extra):
+    criteria = [
+        {"criterion_id": "quantity", "item_id": "sample", "name": "采购数量",
+         "rule": {"type": "numeric", "operator": "eq", "value": "15", "unit": "把"},
+         "source": {"kind": "user_defined", "reason": "买方确认"}},
+        {"criterion_id": "color", "item_id": "sample", "name": "颜色",
+         "rule": {"type": "enum", "operator": "eq", "values": ["黑色"]},
+         "source": {"kind": "user_defined", "reason": "买方确认"}},
+    ]
+    built, body = prices(unit=unit, other=f"含税单价 5800 元/{unit}",
+                         main_sku="SKU-A", other_sku="SKU-A", extra=extra, criteria=criteria)
+    for version, status in [(BINDING_RULE_VERSION, "满足"), ("dynamic-rules-v16", "待人工确认")]:
+        fact = verify(built, body, version=version)
+        result = checks(built, [fact], version=version)[0]
+        assert result["business_status"] == status
+        assert fact["price_sources"] and fact["tax_sources"]
+        assert revalidate_fact(fact, built[0], built[1], "A", rule_version=version, item_bindings=built[2]) == fact
+    for text in ["颜色 灰色；满100把才生效", "采购数量 15 把；另收费用", "颜色 灰色或黑色"]:
+        qualified, candidate = prices(unit=unit, other=f"含税单价 5800 元/{unit}",
+                                     extra=[text], criteria=criteria)
+        assert checks(qualified, [verify(qualified, candidate)])[0]["business_status"] == "待人工确认"

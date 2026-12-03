@@ -44,7 +44,7 @@ async function workbench() {
     DocumentsPanel: { name: 'DocumentsPanel', props: ['selectedCase', 'notifyBindingsConfirmed', 'documents',
       'selectedHistoryId', 'historyDocuments', 'historyLoading', 'historyError', 'canWrite', 'busy'],
       template: '<div class="documents-stub">{{ selectedCase?.id }}</div>' },
-    AgentWorkbench: true, EvidencePanel: true, ChatWorkspace: true,
+    AgentWorkbench: true, EvidencePanel: { name: 'EvidencePanel', props: ['target', 'documentTarget'], template: '<div />' }, ChatWorkspace: true,
   } } })
   wrappers.push(wrapper)
   await flushPromises()
@@ -57,7 +57,7 @@ test('item binding confirmation refreshes chat currentness without resetting the
   const wrapper = await workbench()
   const documents = wrapper.findComponent({ name: 'DocumentsPanel' })
   const notify = documents.props('notifyBindingsConfirmed') as (target: { caseId: string; snapshotId: string }) => void
-  await wrapper.find('.work-panel-heading button').trigger('click')
+  await wrapper.get('[data-test="tab-chat"]').trigger('click')
   notify({ caseId: 'case-1', snapshotId: 'snapshot-case-1' })
   await flushPromises()
   expect(wrapper.findComponent({ name: 'ChatWorkspace' }).props('bindingChanges')).toEqual({ 'snapshot-case-1': 1 })
@@ -66,6 +66,39 @@ test('item binding confirmation refreshes chat currentness without resetting the
   notify({ caseId: 'case-1', snapshotId: 'old-snapshot' })
   await flushPromises()
   expect(wrapper.findComponent({ name: 'ChatWorkspace' }).props('bindingChanges')).toEqual({ 'snapshot-case-1': 1 })
+})
+
+test('crossing 760px closes the sidebar once without reloading workspace data', async () => {
+  const previousWidth = window.innerWidth
+  try {
+    window.innerWidth = 820
+    const wrapper = await workbench()
+    const toggle = wrapper.get('button[aria-label="切换采购任务侧栏"]')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    apiRequest.mockClear()
+
+    window.innerWidth = 760
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('.task-sidebar').attributes()).toHaveProperty('inert')
+
+    await toggle.trigger('click')
+    window.innerWidth = 390
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(apiRequest).not.toHaveBeenCalled()
+  } finally { window.innerWidth = previousWidth }
+})
+
+test('choosing the open task again keeps the active pane and avoids redundant reads', async () => {
+  const wrapper = await workbench()
+  apiRequest.mockClear()
+  await wrapper.get('.case-item.active').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[data-test="tab-documents"]').attributes('aria-current')).toBe('page')
+  expect(apiRequest).not.toHaveBeenCalled()
 })
 
 afterEach(() => {
@@ -192,24 +225,24 @@ test('the history verification panel also exposes loading, failure, retry and re
   const path = '/cases/case-1/snapshots/history-a/documents'
   apiRequest.mockImplementation((requested: string) => requested === path ? history.promise : reads(requested))
   wrapper.findComponent({ name: 'DocumentsPanel' }).vm.$emit('selectHistory', 'history-a')
-  await wrapper.findAll('button').find(button => button.text() === '历史核验')!.trigger('click')
+  await wrapper.get('[data-test="tab-history"]').trigger('click')
   await flushPromises()
-  expect(wrapper.get('.work-panel-content [role="status"]').text()).toBe('正在读取历史资料…')
+  expect(wrapper.get('.work-page [role="status"]').text()).toBe('正在读取历史资料…')
   history.reject(new Error('not_found'))
   await flushPromises()
-  const alert = wrapper.get('.work-panel-content [role="alert"]')
+  const alert = wrapper.get('.work-page [role="alert"]')
   expect(alert.text()).toContain('该历史资料不存在，或当前账号无权访问。')
   const retry = deferred<object>()
   apiRequest.mockImplementation((requested: string) => requested === path ? retry.promise : reads(requested))
   await alert.findAll('button').find(button => button.text() === '重试')!.trigger('click')
   await flushPromises()
-  expect(wrapper.find('.work-panel-content [role="alert"]').exists()).toBe(false)
+  expect(wrapper.find('.work-page [role="alert"]').exists()).toBe(false)
   retry.reject(new Error('session_expired'))
   await flushPromises()
-  await wrapper.get('.work-panel-content [role="alert"]').findAll('button')
+  await wrapper.get('.work-page [role="alert"]').findAll('button')
     .find(button => button.text() === '返回当前版本')!.trigger('click')
   await flushPromises()
-  expect(wrapper.find('.work-panel-content [role="alert"]').exists()).toBe(false)
+  expect(wrapper.find('.work-page [role="alert"]').exists()).toBe(false)
   expect(wrapper.findComponent({ name: 'AgentWorkbench' }).props('selectedHistoryId')).toBeNull()
 })
 
@@ -308,7 +341,7 @@ test('late document refresh failure cannot show an alert in a different Case', a
 
 test('fact correction updates the Case list while preserving the selected historical snapshot', async () => {
   const wrapper = await workbench()
-  await wrapper.findAll('button').find(button => button.text() === '历史核验')!.trigger('click')
+  await wrapper.get('[data-test="tab-history"]').trigger('click')
   await flushPromises()
   apiRequest.mockImplementation((path: string) => {
     if (path === '/cases/case-1/documents') return Promise.resolve({
@@ -330,10 +363,14 @@ test('fact correction updates the Case list while preserving the selected histor
   expect(agent.props('documents').revision).toBe(2)
   expect(agent.props('selectedHistoryId')).toBe('snapshot-case-1')
   expect(agent.props('historyDocuments').revision).toBe(1)
-  expect(wrapper.findAll('.case-item')[0].text()).toContain('版本 2')
+  expect(wrapper.findComponent({ name: 'CaseSidebar' }).props('cases')[0].revision).toBe(2)
+  await wrapper.get('[data-test="tab-results"]').trigger('click')
+  expect(agent.props('selectedHistoryId')).toBeNull()
+  await wrapper.get('[data-test="tab-history"]').trigger('click')
+  expect(agent.props('selectedHistoryId')).toBe('snapshot-case-1')
 })
 
-test('history is read only and opens the selected dynamic report in the existing panel', async () => {
+test('reports opened from results or history return to their respective pages', async () => {
   apiRequest.mockImplementation(reads)
   const wrapper = mount(App, { global: { stubs: {
     DocumentsPanel: true, EvidencePanel: true, ChatWorkspace: true,
@@ -342,7 +379,7 @@ test('history is read only and opens the selected dynamic report in the existing
   } } })
   wrappers.push(wrapper)
   await flushPromises()
-  await wrapper.findAll('button').find(button => button.text() === '历史核验')!.trigger('click')
+  await wrapper.get('[data-test="tab-results"]').trigger('click')
   await flushPromises()
   const history = wrapper.findComponent({ name: 'AgentWorkbench' })
   expect(history.props('historyOnly')).toBe(true)
@@ -350,6 +387,21 @@ test('history is read only and opens the selected dynamic report in the existing
   await flushPromises()
   const report = wrapper.findComponent({ name: 'ReviewPanel' })
   expect(report.props()).toMatchObject({ caseId: 'case-1', snapshotId: 'snapshot-case-1', runId: 'dynamic-run' })
+  const navigation = wrapper.get('[aria-label="采购工作区"]')
+  expect(navigation.get('[aria-current="page"]').text()).toBe('核验结果')
+  expect(wrapper.get('[aria-label="关闭审查报告"]').text()).toContain('返回核验结果')
+  await wrapper.get('[aria-label="关闭审查报告"]').trigger('click')
+  await flushPromises()
+  expect(history.props('autoOpenReport')).toBe(false)
+  expect(wrapper.get('section[aria-label="核验结果"]').attributes('inert')).toBeUndefined()
+
+  await wrapper.get('[data-test="tab-history"]').trigger('click')
+  history.vm.$emit('openReview', { caseId: 'case-1', snapshotId: 'snapshot-case-1', runId: 'previous-run' })
+  await flushPromises()
+  expect(navigation.get('[aria-current="page"]').text()).toBe('历史核验')
+  expect(wrapper.get('[aria-label="关闭审查报告"]').text()).toContain('返回历史核验')
+  await wrapper.get('[aria-label="关闭审查报告"]').trigger('click')
+  expect(wrapper.get('section[aria-label="历史核验"]').attributes('inert')).toBeUndefined()
 })
 
 test('first interaction creates only one task and late creation cannot reclaim a different task', async () => {
@@ -393,7 +445,7 @@ test('checklist and review panels open from chat events with persisted supplier 
   chat.vm.$emit('openChecklist', { caseId: 'case-1', snapshotId: 'snapshot-case-1', runId: 'run-a',
     candidate: { candidate: { items: [], criteria: [] }, changes: [], runId: 'run-a' } })
   await flushPromises()
-  expect(wrapper.find('.work-panel-heading').text()).toContain('审查要求')
+  expect(wrapper.find('.work-page-heading').text()).toContain('审查清单')
   expect(wrapper.find('.checklist-stub').text()).toBe('case-1/snapshot-case-1')
   expect(wrapper.findComponent({ name: 'ChecklistPanel' })
     .props('candidate')).toEqual({ candidate: { items: [], criteria: [] }, changes: [], runId: 'run-a' })
@@ -410,13 +462,13 @@ test('checklist and review panels open from chat events with persisted supplier 
   expect(wrapper.findComponent({ name: 'ChecklistPanel' }).props('candidateReadOnly')).toBe(true)
   chat.vm.$emit('openReview', { caseId: 'case-1', snapshotId: 'snapshot-case-1', runId: 'run-r' })
   await flushPromises()
-  expect(wrapper.find('.work-panel-heading').text()).toContain('审查报告')
+  expect(wrapper.find('.report-page .work-page-heading').text()).toContain('审查报告')
   const review = wrapper.findComponent({ name: 'ReviewPanel' })
   expect(review.props('runId')).toBe('run-r')
   expect(review.props('supplierNames')).toEqual({ 'vendor-a': '供应商甲' })
   await wrapper.findAll('button').find(button => button.text() === '审查清单')!.trigger('click')
   await flushPromises()
-  expect(wrapper.find('.work-panel-heading').text()).toContain('审查要求')
+  expect(wrapper.find('.work-page-heading').text()).toContain('审查清单')
   expect(wrapper.findComponent({ name: 'ChecklistPanel' }).props('candidate')).toBeNull()
   expect(wrapper.findComponent({ name: 'ChecklistPanel' }).props('snapshotId')).toBe('snapshot-case-1')
   expect(wrapper.findComponent({ name: 'ChecklistPanel' }).props('candidateReadOnly')).toBe(false)
@@ -466,12 +518,84 @@ test('current report correction events refresh only the corresponding chat resul
   report.vm.$emit('correctionSubmitted', { ...target, runId: 'old-run' }, completion)
   await flushPromises()
   expect(chat.props('pendingReportCorrections')).toMatchObject({ 'run-a': { ...target, count: 1 } })
-  await wrapper.get('[aria-label="关闭工作面板"]').trigger('click')
+  await wrapper.get('[aria-label="关闭审查报告"]').trigger('click')
   await flushPromises()
-  expect(wrapper.find('.report-stub').exists()).toBe(false)
+  expect(wrapper.get('.report-page').attributes('inert')).toBeDefined()
   finish()
   await flushPromises()
   expect(chat.props('pendingReportCorrections')).toMatchObject({ 'run-a': { count: 0 } })
+})
+
+
+test('persistent workspace navigation keeps documents, checklist and history reachable', async () => {
+  apiRequest.mockImplementation(reads)
+  const wrapper = mount(App, { global: { stubs: {
+    DocumentsPanel: true, AgentWorkbench: true, EvidencePanel: true, ChatWorkspace: true,
+    ChecklistPanel: { name: 'ChecklistPanel', props: ['snapshotId'], template: '<div class="checklist-stub" />' },
+    ReviewPanel: true,
+  } } })
+  wrappers.push(wrapper)
+  await flushPromises()
+  await wrapper.get('[data-test="tab-documents"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('[aria-label="采购资料页面"]').isVisible()).toBe(true)
+  await wrapper.get('[data-test="tab-checklist"]').trigger('click')
+  await flushPromises()
+  const navigation = wrapper.get('[aria-label="采购工作区"]')
+  expect(navigation.findAll('[aria-current="page"]').map(button => button.text())).toEqual(['审查清单'])
+  expect(navigation.findAll('button').map(button => button.text())).toEqual(['对话', '资料', '审查清单', '核验结果', '历史核验'])
+  expect(wrapper.get('section[aria-label="审查清单"]').isVisible()).toBe(true)
+  await wrapper.get('[data-test="tab-checklist"]').trigger('click')
+  expect(wrapper.get('section[aria-label="审查清单"]').isVisible()).toBe(true)
+  expect(wrapper.find('.checklist-stub').exists()).toBe(true)
+  expect(wrapper.get('[aria-label="采购工作区"]').isVisible()).toBe(true)
+  await wrapper.get('[data-test="tab-chat"]').trigger('click')
+  await flushPromises()
+  expect(wrapper.get('section[aria-label="审查清单"]').attributes('inert')).toBeDefined()
+  expect(wrapper.get('.chat-view').isVisible()).toBe(true)
+  await wrapper.get('[data-test="tab-history"]').trigger('click')
+  await flushPromises()
+  expect(navigation.findAll('[aria-current="page"]').map(button => button.text())).toEqual(['历史核验'])
+  expect(wrapper.get('section[aria-label="历史核验"]').isVisible()).toBe(true)
+  expect(wrapper.findComponent({ name: 'AgentWorkbench' }).props('historyOnly')).toBe(true)
+})
+
+test('switching Case closes an open checklist page', async () => {
+  apiRequest.mockImplementation(reads)
+  const wrapper = mount(App, { global: { stubs: {
+    DocumentsPanel: true, AgentWorkbench: true, EvidencePanel: true, ChatWorkspace: true,
+    ChecklistPanel: { name: 'ChecklistPanel', props: ['snapshotId'], template: '<div class="checklist-stub" />' },
+    ReviewPanel: true,
+  } } })
+  wrappers.push(wrapper)
+  await flushPromises()
+  await wrapper.findAll('button').find(button => button.text() === '审查清单')!.trigger('click')
+  await flushPromises()
+  expect(wrapper.find('.work-page').exists()).toBe(true)
+  await wrapper.findAll('.case-item')[1]!.trigger('click')
+  await flushPromises()
+  expect(wrapper.find('.work-page').exists()).toBe(false)
+})
+
+test('source preview leaves documents mounted and restores the same workspace', async () => {
+  const wrapper = await workbench()
+  const documents = wrapper.findComponent({ name: 'DocumentsPanel' })
+  const chat = wrapper.findComponent({ name: 'ChatWorkspace' })
+  chat.vm.$emit('open-evidence', { caseId: 'case-1', snapshotId: 'snapshot-case-1', evidenceId: 'evidence-1' })
+  await flushPromises()
+  expect(wrapper.findComponent({ name: 'EvidencePanel' }).exists()).toBe(true)
+  expect(wrapper.get('[aria-label="采购资料页面"]').isVisible()).toBe(true)
+  expect(wrapper.findComponent({ name: 'DocumentsPanel' }).vm).toBe(documents.vm)
+  wrapper.findComponent({ name: 'EvidencePanel' }).vm.$emit('close')
+  await flushPromises()
+  expect(wrapper.findComponent({ name: 'EvidencePanel' }).exists()).toBe(false)
+  expect(wrapper.findComponent({ name: 'DocumentsPanel' }).vm).toBe(documents.vm)
+  documents.vm.$emit('open-document', { caseId: 'case-1', snapshotId: 'snapshot-case-1', documentId: 'doc-1' })
+  await flushPromises()
+  expect(wrapper.findComponent({ name: 'EvidencePanel' }).props('documentTarget')).toEqual({ caseId: 'case-1', snapshotId: 'snapshot-case-1', documentId: 'doc-1' })
+  wrapper.findComponent({ name: 'EvidencePanel' }).vm.$emit('close')
+  await flushPromises()
+  expect(wrapper.findComponent({ name: 'DocumentsPanel' }).vm).toBe(documents.vm)
 })
 
 test('the account menu opens memory preference settings', async () => {

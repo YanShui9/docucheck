@@ -128,6 +128,7 @@ class ItemBindingEntry(Contract):
     supplier_sku: Label | None = None
     sku_anchor: EvidenceContext | None = None
     single_item_confirmed: bool = False
+    source_name: Label | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def explicit(self) -> Self:
@@ -135,6 +136,8 @@ class ItemBindingEntry(Contract):
             raise ValueError("item_binding_confirmation_required")
         if (self.supplier_sku is None) != (self.sku_anchor is None):
             raise ValueError("item_binding_sku")
+        if self.source_name is not None and (self.identifier_class != "sku" or not self.supplier_sku):
+            raise ValueError("item_binding_source_name")
         return self
 
 
@@ -233,8 +236,12 @@ def review_bindings(
 
 def assert_binding_rule(value: dict | ReviewBindings | None, rule_version: str) -> None:
     schema = value.schema_version if isinstance(value, ReviewBindings) else (value or {}).get("payload", {}).get("schema_version", 1)
-    if schema == 2 and rule_version != "dynamic-rules-v16":
+    if schema == 2 and rule_version not in {"dynamic-rules-v16", "dynamic-rules-v17", "dynamic-rules-v18", "dynamic-rules-v19", "dynamic-rules-v20", "dynamic-rules-v21", "dynamic-rules-v22", "dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"}:
         raise ValueError("item_exclusion_rule_version")
+    entries = (value.bindings.payload() if isinstance(value, ReviewBindings)
+               else (value or {}).get("payload", {}).get("entries", []))
+    if rule_version not in {"dynamic-rules-v23", "dynamic-rules-v24", "dynamic-rules-v25", "dynamic-rules-v26", "dynamic-rules-v27", "dynamic-rules-v28", "dynamic-rules-v29", "dynamic-rules-v30", "dynamic-rules-v31", "dynamic-rules-v32"} and any(entry.get("source_name") for entry in entries):
+        raise ValueError("item_binding_source_name_rule")
 
 
 def binding_identity(value: dict | ReviewBindings) -> dict:
@@ -353,6 +360,8 @@ def validate_bindings(
         selected = _expand(entry.selector, doc, blocks)
         if not selected:
             raise ValueError("item_binding_range")
+        if entry.source_name is not None and not any(entry.source_name in b.text for b in selected):
+            raise ValueError("item_binding_source_name")
         required_skus = explicit_skus(item.specification, allow_bare=True)
         if (
             required_skus
@@ -360,7 +369,7 @@ def validate_bindings(
             and entry.supplier_sku.casefold() not in required_skus
         ):
             raise ValueError("item_binding_conflict")
-        owner = (item.item_id, entry.identifier_class, entry.supplier_sku)
+        owner = (item.item_id, entry.identifier_class, entry.supplier_sku, entry.source_name)
         for block in selected:
             if identity_negated(block.text, item.name) or (
                 entry.supplier_sku and identity_negated(block.text, entry.supplier_sku)

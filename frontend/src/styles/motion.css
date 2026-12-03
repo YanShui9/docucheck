@@ -1,0 +1,16 @@
+.button, [data-slot="button"], .chat-app button {
+  transition-property: background-color, border-color, color, box-shadow, transform, opacity;
+  transition-duration: var(--dur-fast);
+  transition-timing-function: var(--ease-out);
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
+}
+[data-motion="off"],
+:where([data-motion="off"], body:has(.chat-app[data-motion="off"])) *,
+:where([data-motion="off"], body:has(.chat-app[data-motion="off"])) *::before,
+:where([data-motion="off"], body:has(.chat-app[data-motion="off"])) *::after {
+  animation: none !important;
+  transition: none !important;
+  scroll-behavior: auto !important;
+}

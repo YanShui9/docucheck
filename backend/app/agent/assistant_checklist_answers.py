@@ -46,10 +46,36 @@ def read_confirmed(definition: ChecklistDefinition, query: ReadConfirmedArgs):
     return page
 
 
-def prepare_checklist_answer(args, definition, version_id, read):
+def confirmed_rule_text(criteria):
+    operators = {"eq": "恰好", "gte": "不低于", "lte": "不超过", "gt": "大于", "lt": "小于"}
+    lines = []
+    for c in criteria:
+        r = c["rule"]
+        value = (f"{r['lower']}至{r['upper']}" if r.get("operator") == "between" else
+                 operators.get(r.get("operator"), "") + str(r.get("value", "")))
+        if r["type"] == "numeric":
+            value += r["unit"]
+        elif r["type"] == "money":
+            value += f" {r['currency']}/{r['per_unit']}，" + {"included": "含税", "excluded": "不含税", "unspecified": "税口径待确认"}[r["tax_basis"]]
+        elif r["type"] == "duration":
+            value = r["start_event"] + "起，" + value + {"natural_days": "自然日", "working_days": "工作日", "months": "月"}[r["calendar"]]
+        elif r["type"] == "enum":
+            value = "允许值：" + "、".join(r["values"])
+        elif r["type"] == "presence":
+            value = ("须提供：" if r["must_be_present"] else "不得提供：") + r["description"]
+        elif r["type"] == "manual":
+            value = "需人工核对：" + r["instruction"]
+        if len(value) > 90:
+            value = "条款较长，请查看该指标的完整规则后核对。"
+        line = f"{c['item']['name']} · {c['name']}：{value}"
+        lines.append(line if len(line) <= 135 else "指标名称较长，请查看下方已确认清单依据及完整规则。")
+    return "买方要求：\n" + "\n".join(lines)
+
+
+def prepare_checklist_answer(args, definition, version_id, read, *, controlled=False):
     if definition is None or not version_id or not set(args.criterion_ids) <= read.keys():
         raise ValueError("checklist_answer_unread")
-    text = args.answer.strip()
+    text = confirmed_rule_text([read[ref] for ref in args.criterion_ids]) if controlled else args.answer.strip()
     display_refs = {ref: str(index) for index, ref in enumerate(args.criterion_ids, 1) if not ref.isdecimal()}
     text = re.sub(r"\[([\w-]+)\]", lambda match: "[" + display_refs.get(match[1], match[1]) + "]", text)
     for ref in [*args.criterion_ids, version_id]:

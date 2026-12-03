@@ -3,7 +3,7 @@ import { computed, nextTick, onUnmounted, ref, watch } from 'vue'
 import { apiRequest } from '../api'
 import type {
   AssistantResult, ChatRun, ChecklistDefinitionPayload, ChecklistView, ConversationRecord,
-  MessagesPage, StoredMessage,
+  MessagesPage, ReviewContext, StoredMessage,
 } from '../api'
 import { candidateState } from '../checklistCandidate'
 import type { ChecklistTarget } from '../checklistCandidate'
@@ -11,6 +11,7 @@ import { accessToken } from '../auth'
 import ChatComposer from './ChatComposer.vue'
 import ContextUsage from './ContextUsage.vue'
 import AssistantAnswer from './AssistantAnswer.vue'
+import ReviewPreparation from './ReviewPreparation.vue'
 const props = defineProps<{ caseId: string | null; scopeKey?: string; revision: number; canWrite: boolean; prepareCase: () => Promise<string | null>;
   busy?: boolean;
   checklistChanges?: Record<string, number>;
@@ -20,6 +21,7 @@ const emit = defineEmits<{
   upload: []
   openEvidence: [target: { caseId: string; snapshotId: string; evidenceId: string }]
   openChecklist: [target: ChecklistTarget]
+  manageChecklist: []
   openReview: [target: { caseId: string; snapshotId: string; runId: string }]
   title: [value: { caseId: string; title: string }]
 }>()
@@ -45,8 +47,9 @@ let generation = 0
 let disposed = false
 let hydration: Promise<void> | null = null
 let timer: ReturnType<typeof setTimeout> | undefined
-let pending: { caseId: string; conversationId: string; content: string; revision: number; key: string; path: string; resume: boolean; retry?: boolean } | null = null
+let pending: { caseId: string; conversationId: string; content: string; revision: number; key: string; path: string; resume: boolean; retry?: boolean; review?: ReviewContext } | null = null
 const uncertain = ref(false)
+const reviewOpen = ref(false)
 const olderLoading = ref(false)
 const oldestOffset = ref(0)
 const totalKnown = ref<number | null>(null)
@@ -62,6 +65,8 @@ const running = computed(() => !!activeRun.value && activeRun.value.status !== '
 const labels: Record<string, string> = { queued: '排队中', running: '正在处理', completed: '处理完成', partial: '部分完成', failed: '处理失败', cancelled: '已停止', waiting_user: '等待补充信息', interrupted: '处理已中断' }
 function notice(reason: unknown): string {
   const code = reason instanceof Error ? reason.message : ''
+  if (code === 'review_context_changed') return '核验要求或资料对应已变化，请重新打开核验准备后再开始。'
+  if (code === 'checklist_confirmation_required') return '采购要求尚未确认，请先在核验准备中确认本次要求。'
   return ({ revision_conflict: '资料已更新，请重新查看后发送。', conversation_busy: '这个对话仍有任务正在处理，请稍后重试。', session_expired: '登录已过期，请重新登录。', case_deleting: '该采购任务正在删除。', assistant_source_changed: '结果来源发生变化，暂不能展示，请刷新资料后重新处理。', assistant_preview_limit: '连续修改的未保存候选较多，请先打开最新候选并保存为草稿，再继续补充要求。', history_limit: '历史记录较多，请选择较新的对话。', run_active: '已有任务正在处理，请稍后重试。' } as Record<string, string>)[code] ?? '暂时无法完成请求。请检查服务或网络后重试。'
 }
 function current(version: number) { return !disposed && version === generation }
@@ -92,7 +97,7 @@ function answer(message: StoredMessage) {
   if (resultErrors.value[message.run_id]) return ''
   const run = runs.value[message.run_id]
   if (!run || !['completed', 'partial', 'waiting_user'].includes(run.status)) return ''
-  return run.workflow === 'assistant' ? results.value[run.id]?.result?.answer ?? '' : run.workflow === 'legacy' ? run.answer_text ?? '' : ''
+  return run.workflow === 'assistant' ? results.value[run.id]?.result?.answer ?? '' : run.answer_text ?? ''
 }
 async function pages<T>(path: string, field: string, version: number): Promise<T[]> {
   const items: T[] = []
@@ -133,7 +138,7 @@ async function readRun(runId: string, version: number) {
     if (!latestRead()) return
     if (run.id !== runId || run.conversation_id !== conversationId.value) throw new Error('result_scope')
     runs.value = { ...runs.value, [runId]: run }
-    if (run.workflow === 'legacy') delete resultErrors.value[runId]
+    if (run.workflow !== 'assistant') delete resultErrors.value[runId]
     if (!['completed', 'partial', 'waiting_user'].includes(run.status)) { delete results.value[runId]; delete resultErrors.value[runId] }
     if (run.workflow === 'assistant' && ['completed', 'partial', 'waiting_user'].includes(run.status)) {
       try {
@@ -303,6 +308,7 @@ async function loadCase() {
   finally { if (current(version)) loading.value = false }
 }
 async function selectConversation(id: string | null) {
+  reviewOpen.value = false
   const version = ++generation
   if (timer) clearTimeout(timer)
   drafts.set(`${props.scopeKey ?? ''}:${props.caseId ?? 'new'}:${conversationId.value ?? 'new'}`, draft.value)
@@ -316,9 +322,10 @@ async function selectConversation(id: string | null) {
   try { await loadMessages(version); if (current(version)) historyReady.value = true } catch (reason) { if (current(version)) fail(reason) }
   finally { if (current(version)) loading.value = false }
 }
-async function send(retry = false) {
+async function send(retry = false, review?: ReviewContext) {
   if (!props.canWrite || props.busy || sending.value || loading.value || olderLoading.value || running.value || !historyReady.value) return
-  const content = retry && pending ? pending.content : draft.value.trim()
+  if (review && (activeRun.value || review.expected_revision !== props.revision)) return
+  const content = retry && pending ? pending.content : review ? '按当前已确认的采购要求与资料范围执行正式核验，并列出原文依据。' : draft.value.trim()
   if ((!content && !(retry && pending?.retry)) || (!retry && uncertain.value)) return
   let version = generation
   sending.value = true; error.value = ''
@@ -341,16 +348,16 @@ async function send(retry = false) {
     if (!current(version)) return
     const waiting = activeRun.value?.status === 'waiting_user' ? activeRun.value : null
     pending ??= { caseId, conversationId: conversationId.value, content, revision: props.revision, key: crypto.randomUUID(),
-      path: waiting ? `/agent-runs/${waiting.id}/resume` : `/conversations/${conversationId.value}/messages`, resume: !!waiting }
+      path: waiting ? `/agent-runs/${waiting.id}/resume` : `/conversations/${conversationId.value}/messages`, resume: !!waiting, ...(review ? { review } : {}) }
     const request = pending
     const receipt = await apiRequest<{ message_id?: string; run_id: string }>(request.path, accessToken, {
       method: 'POST', headers: { 'Idempotency-Key': request.key }, body: JSON.stringify(request.retry
         ? { expected_revision: request.revision } : request.resume
         ? { content: request.content, expected_revision: request.revision }
-        : { content: request.content, operation: 'assistant', mode: 'standard', expected_revision: request.revision }),
+        : { content: request.content, operation: request.review ? 'review' : 'assistant', mode: 'standard', expected_revision: request.revision, ...request.review }),
     })
     if (!current(version)) return
-    pending = null; uncertain.value = false; if (!request.retry) { draft.value = ''; drafts.delete(`${props.scopeKey ?? ''}:new:new`); drafts.delete(`${props.scopeKey ?? ''}:${props.caseId}:${conversationId.value}`) }; atBottom.value = true
+    pending = null; uncertain.value = false; if (!request.retry && !request.review) { draft.value = ''; drafts.delete(`${props.scopeKey ?? ''}:new:new`); drafts.delete(`${props.scopeKey ?? ''}:${props.caseId}:${conversationId.value}`) }; atBottom.value = true
     await readRun(receipt.run_id, version)
     if (current(version)) {
       try { await loadMessages(version, oldestOffset.value > 0 ? oldestOffset.value : undefined) }
@@ -364,12 +371,16 @@ async function send(retry = false) {
     if (current(version)) {
       fail(reason)
       const code = reason instanceof Error ? reason.message : ''
-      const rejected = ['revision_conflict', 'conversation_busy', 'run_active', 'case_deleting', 'forbidden', 'not_found', 'run_not_found', 'http_422'].includes(code)
+      const rejected = ['review_context_changed', 'checklist_confirmation_required', 'revision_conflict', 'conversation_busy', 'run_active', 'case_deleting', 'forbidden', 'not_found', 'run_not_found', 'http_422'].includes(code)
       if (rejected) pending = null
       uncertain.value = !!pending
       if (!conversationId.value) historyReady.value = false
     }
   } finally { if (current(version)) sending.value = false }
+}
+function startReview(context: ReviewContext) {
+  reviewOpen.value = false
+  void send(false, context)
 }
 async function stop() {
   const run = activeRun.value; const version = generation
@@ -400,8 +411,11 @@ async function refresh() {
   finally { if (current(version)) loading.value = false }
 }
 function cite(message: StoredMessage, evidenceId: string) {
-  const result = message.run_id ? results.value[message.run_id] : null
-  if (props.caseId && result?.snapshot_id) emit('openEvidence', { caseId: props.caseId, snapshotId: result.snapshot_id, evidenceId })
+  const snapshotId = snapshotOf(message)
+  if (props.caseId && snapshotId) emit('openEvidence', { caseId: props.caseId, snapshotId, evidenceId })
+}
+function snapshotOf(message: StoredMessage) {
+  return message.run_id ? results.value[message.run_id]?.snapshot_id ?? runs.value[message.run_id]?.snapshot_id : null
 }
 function candidateOf(message: StoredMessage): ChecklistDefinitionPayload | null {
   const result = message.run_id ? results.value[message.run_id] : null
@@ -446,9 +460,9 @@ function openChecklist(message: StoredMessage) {
       candidate, changes: result.result?.changes ?? [], runId: message.run_id!, baseChecklistRevision: result.checklist_revision } })
 }
 function openReview(message: StoredMessage) {
-  const result = message.run_id ? results.value[message.run_id] : null
-  if (!result?.snapshot_id) return
-  emit('openReview', { caseId: result.case_id, snapshotId: result.snapshot_id, runId: message.run_id! })
+  const snapshotId = snapshotOf(message)
+  if (!props.caseId || !snapshotId || !message.run_id) return
+  emit('openReview', { caseId: props.caseId, snapshotId, runId: message.run_id })
 }
 watch(() => props.pendingReportCorrections, (pending, previous) => {
   for (const runId of new Set([...Object.keys(pending ?? {}), ...Object.keys(previous ?? {})])) {
@@ -498,6 +512,7 @@ watch(() => props.bindingChanges, (changes, previous) => {
   }
 }, { flush: 'sync' })
 watch(() => [props.caseId, props.scopeKey] as const, (_, previous) => {
+  reviewOpen.value = false
   drafts.set(`${previous?.[1] ?? ''}:${previous?.[0] ?? 'new'}:${conversationId.value ?? 'new'}`, draft.value)
   ++generation
   if (timer) clearTimeout(timer)
@@ -512,22 +527,22 @@ onUnmounted(() => { disposed = true; ++generation; if (timer) clearTimeout(timer
 </script>
 <template>
   <section class="chat-workspace" aria-label="采购助手对话">
-    <div v-if="conversations.length" class="conversation-toolbar">
-      <label>对话 <select aria-label="选择对话" :value="conversationId ?? ''" :disabled="sending || uncertain" @change="selectConversation(($event.target as HTMLSelectElement).value)">
+    <div v-if="caseId || conversations.length" class="conversation-toolbar">
+      <label>对话 <select class="field-control" aria-label="选择对话" :value="conversationId ?? ''" :disabled="sending || uncertain" @change="selectConversation(($event.target as HTMLSelectElement).value)">
         <option v-for="(item, index) in conversations" :key="item.id" :value="item.id">对话 {{ index + 1 }} · {{ new Date(item.created_at).toLocaleDateString('zh-CN') }}</option>
       </select></label>
       <button class="text-button" :disabled="sending || loading || uncertain || !canWrite || busy || !!activeRun" @click="selectConversation(null)">新对话</button>
+      <button class="button button-secondary" :disabled="!canWrite || busy || loading || sending || uncertain || !!activeRun || !historyReady" @click="reviewOpen = true">正式核验</button>
     </div>
     <div ref="scrollArea" class="chat-scroll" @scroll="updateScroll">
       <div v-if="loading && !messages.length" class="chat-loading" role="status">正在读取对话…</div>
       <div v-else-if="!messages.length" class="chat-welcome">
-        <div class="assistant-symbol" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M16 4v24M4 16h24M7.5 7.5l17 17m-17 0 17-17" /></svg></div>
-        <span class="welcome-eyebrow">你的采购助手</span>
+        <span class="assistant-symbol brand-emblem" aria-hidden="true" />
         <h1>今天要采购什么？</h1>
-        <p>可以先描述需求，也可以上传需求单和供应商资料。</p>
+        <p>先分析报价、配置和交期，查看原文依据；需要时再按确认要求逐项核验。</p>
         <div class="starter-actions">
-          <button :disabled="!canWrite || busy" @click="draft = '我要采购20箱苹果，帮我梳理需要确认的采购要求。'"><strong>梳理采购需求</strong><span>从品类、数量和交付要求开始</span></button>
-          <button :disabled="!canWrite || busy" @click="emit('upload')"><strong>上传资料开始审查</strong><span>需求单、供应商报价与产品说明</span></button>
+          <button :disabled="!canWrite || busy" @click="draft = '请先分析当前供应商资料，比较报价、配置和交期，列出原文依据与需要确认的口径。暂不执行正式核验。'"><strong>分析已有资料</strong><span>先看报价与差异，列出待确认事项</span></button>
+          <button :disabled="!canWrite || busy" @click="emit('upload')"><strong>添加采购资料</strong><span>需求单、供应商报价与产品说明</span></button>
         </div>
       </div>
       <div v-else class="chat-transcript">
@@ -537,14 +552,14 @@ onUnmounted(() => { disposed = true; ++generation; if (timer) clearTimeout(timer
         </button>
         <template v-for="message in messages" :key="message.id">
           <article :class="['chat-message', message.role]">
-            <span v-if="message.role === 'assistant'" class="message-author">DocuCheck</span>
+            <span v-if="message.role === 'assistant'" class="message-author"><span class="mini-symbol brand-emblem" aria-hidden="true" /> DocuCheck</span>
             <p>{{ message.content }}</p>
           </article>
           <article v-if="message.run_id && lastMessageFor(message.run_id) === message.id" class="chat-message assistant">
-            <span class="message-author"><span class="mini-symbol" aria-hidden="true">✳</span> DocuCheck</span>
+            <span class="message-author"><span class="mini-symbol brand-emblem" aria-hidden="true" /> DocuCheck</span>
             <AssistantAnswer v-if="answer(message)" :key="message.run_id" :answer="answer(message)"
-              :kind="results[message.run_id]?.result?.kind" :citations="results[message.run_id]?.result?.citations"
-              :case-id="caseId" :snapshot-id="results[message.run_id]?.snapshot_id ?? null" :run-id="message.run_id"
+              :kind="results[message.run_id]?.result?.kind ?? (runs[message.run_id]?.workflow === 'review' ? 'review' : undefined)" :citations="results[message.run_id]?.result?.citations"
+              :case-id="caseId" :snapshot-id="snapshotOf(message) ?? null" :run-id="message.run_id"
               :revision="results[message.run_id]?.revision ?? runs[message.run_id]?.revision ?? revision"
               @cite="cite(message, $event)" @source-error="fail" />
             <p v-if="resultErrors[message.run_id]" class="state-note" role="alert">{{ resultErrors[message.run_id] }}</p>
@@ -553,13 +568,16 @@ onUnmounted(() => { disposed = true; ++generation; if (timer) clearTimeout(timer
               <p class="candidate-note">{{ candidateNote(message) }}</p>
               <button class="text-button" @click="openChecklist(message)">{{ stateOf(message) === 'unknown' ? '重新读取状态' : stateOf(message) === 'historical' ? '查看历史候选' : stateOf(message) === 'candidate' ? '查看与编辑' : '查看当前清单' }}</button>
             </div>
-            <div v-if="results[message.run_id]?.result?.kind === 'review' && results[message.run_id]?.snapshot_id" class="review-link">
-              <button class="text-button" @click="openReview(message)">查看完整报告 →</button>
+            <div v-if="answer(message) && (results[message.run_id]?.result?.kind === 'review' || runs[message.run_id]?.workflow === 'review') && snapshotOf(message)" class="review-link inline-callout">
+              <button class="text-button btn-link" @click="openReview(message)">查看完整报告 →</button>
+            </div>
+            <div v-if="results[message.run_id]?.result?.kind === 'evidence' && results[message.run_id]?.is_current && latestRun?.id === message.run_id && runs[message.run_id]?.revision === revision" class="review-link">
+              <button class="text-button" :disabled="!canWrite || busy || sending || uncertain || loading || !!activeRun" @click="reviewOpen = true">按采购要求正式核验 →</button>
             </div>
             <div v-if="runs[message.run_id]" class="message-status" :role="['queued', 'running'].includes(runs[message.run_id]!.status) ? 'status' : undefined">
               {{ labels[runs[message.run_id]!.status] ?? '状态待确认' }}
               <span v-if="runs[message.run_id]!.revision !== revision"> · 历史资料版本 {{ runs[message.run_id]!.revision }}</span>
-              <span v-else-if="results[message.run_id] && !results[message.run_id]!.is_current && !candidateOf(message)"> · 历史资料对应或审查要求</span>
+              <span v-else-if="(results[message.run_id]?.is_current ?? runs[message.run_id]!.is_current) === false && !candidateOf(message)"> · 历史资料对应或审查要求</span>
             </div>
             <p v-if="runs[message.run_id]?.outcome_unknown" class="state-note">上次模型请求的结果未知，重新处理可能再次调用模型。</p>
             <button v-if="runs[message.run_id]?.is_current && runs[message.run_id]!.revision === revision && ['failed', 'partial', 'interrupted'].includes(runs[message.run_id]!.status) && canWrite" class="text-button" :disabled="sending || loading || uncertain || busy || !!activeRun" @click="retryRun(message.run_id)">重新处理</button>
@@ -580,5 +598,9 @@ onUnmounted(() => { disposed = true; ++generation; if (timer) clearTimeout(timer
       </ChatComposer>
       <p class="composer-disclaimer">{{ !canWrite ? '当前为只读权限，可查看对话和资料。' : busy ? '正在更新采购任务，完成后可继续发送消息。' : '助手结论供采购审查参考，请结合原文确认。' }}</p>
     </div>
+    <ReviewPreparation v-if="reviewOpen && caseId" :case-id="caseId" :revision="revision" :can-write="canWrite"
+      :busy="busy || sending || loading || olderLoading || uncertain || !!activeRun || !historyReady"
+      :checklist-changes="checklistChanges" :binding-changes="bindingChanges" @close="reviewOpen = false"
+      @documents="emit('upload')" @checklist="emit('manageChecklist')" @start="startReview" />
   </section>
 </template>
